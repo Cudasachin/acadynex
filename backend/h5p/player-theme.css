@@ -1,0 +1,177 @@
+/**
+ * player-theme.css — the Acadynex voice for H5P activities.
+ *
+ * Loaded into every player model via config.customization.global.player.styles
+ * (see backend/src/h5p/runtime.js), so it applies uniformly to all 60+
+ * content types. It styles CHROME ONLY — type, buttons, inputs, spacing.
+ * Feedback semantics (correct green, wrong red, score bars) are deliberately
+ * untouched: restyling a right answer would be a lie, not a theme.
+ *
+ * Plain CSS, literal values: this file ships to the browser as-is, outside
+ * the Tailwind build, so there are no tokens here — the values mirror
+ * frontend/src/index.css (:root) by hand. If those move, mirror them here.
+ *
+ * Cache-busting: the configured URL carries ?v=N. Bump N in runtime.js
+ * whenever this file changes, or learners keep the old theme until cache
+ * expiry.
+ */
+
+html,
+body {
+  background: #ffffff;
+  color-scheme: light;
+}
+
+.h5p-iframe-wrapper {
+  width: 100%;
+  min-height: 220px;
+}
+
+.h5p-iframe {
+  width: 100% !important;
+  min-height: 220px;
+  border: 0 !important;
+  display: block;
+}
+
+.h5p-content {
+  font-family: 'Neulis Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  background: #ffffff;
+  color: #17202f;
+  font-size: 15px;
+  line-height: 1.65;
+  padding: 12px 14px;
+  border-radius: 10px;
+  color-scheme: light;
+}
+
+.h5p-content p,
+.h5p-content li {
+  line-height: 1.65;
+}
+
+.h5p-content h2,
+.h5p-content h3,
+.h5p-question-introduction > p:first-child {
+  letter-spacing: -0.01em;
+  color: #17202f;
+}
+
+/* Question chrome breathes: the stock theme crowds prompt, input and buttons
+   into one undifferentiated block. */
+.h5p-question-content {
+  margin: 0 0 1.25rem;
+}
+
+.h5p-question-feedback {
+  margin-top: 1rem;
+  border-radius: 10px;
+}
+
+/* Buttons: pill, semibold, navy primary / hairline secondary — the same
+   language as the product's own Button. */
+.h5p-content .h5p-joubel-ui-button,
+.h5p-content button.h5p-button,
+.h5p-question-check-answer,
+.h5p-question-show-solution,
+.h5p-question-try-again {
+  border-radius: 9999px !important;
+  font-weight: 600;
+  min-height: 40px;
+  padding-left: 20px;
+  padding-right: 20px;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.h5p-question-check-answer,
+.h5p-content .h5p-joubel-ui-button.h5p-primary {
+  background: #2b4162 !important;
+  border-color: #2b4162 !important;
+  color: #ffffff !important;
+}
+
+.h5p-question-check-answer:hover,
+.h5p-content .h5p-joubel-ui-button.h5p-primary:hover {
+  background: #1d2e48 !important;
+  border-color: #1d2e48 !important;
+}
+
+.h5p-question-show-solution,
+.h5p-question-try-again,
+.h5p-content .h5p-joubel-ui-button:not(.h5p-primary) {
+  background: #ffffff !important;
+  border: 1px solid rgba(43, 65, 98, .17) !important;
+  color: #3f4b60 !important;
+}
+
+.h5p-question-show-solution:hover,
+.h5p-question-try-again:hover,
+.h5p-content .h5p-joubel-ui-button:not(.h5p-primary):hover {
+  border-color: #2b4162 !important;
+  color: #17202f !important;
+}
+
+/* Text inputs: the product's control recipe (10px radius, hairline, ink
+   text) with a visible keyboard focus ring. */
+.h5p-content input[type="text"],
+.h5p-content input:not([type]),
+.h5p-content textarea,
+.h5p-blanks input.h5p-text-input {
+  border: 1px solid rgba(43, 65, 98, .17) !important;
+  border-radius: 10px !important;
+  color: #17202f !important;
+  background: #ffffff !important;
+  min-height: 40px;
+  padding: 8px 12px !important;
+  font-size: 14px !important;
+}
+
+.h5p-content input[type="text"]:focus-visible,
+.h5p-content input:not([type]):focus-visible,
+.h5p-content textarea:focus-visible,
+.h5p-blanks input.h5p-text-input:focus-visible {
+  outline: 2px solid #2b4162 !important;
+  outline-offset: 2px !important;
+  border-color: #2b4162 !important;
+}
+
+/* Multi-choice options: generous rows with a clear selected state. */
+.h5p-content .h5p-alternative-inner,
+.h5p-multichoice .h5p-answer {
+  border-radius: 10px !important;
+}
+
+/* True/False + single-choice	SET rows get the same breathing room. */
+.h5p-content .h5p-truefalse-answers .h5p-truefalse-answer,
+.h5p-single-choice-set .h5p-sc-alternative {
+  border-radius: 10px !important;
+}
+
+/* Dialog cards: quiet frame, no competing radius. */
+.h5p-dialogcards .h5p-dialogcard {
+  border-radius: 12px !important;
+  border-color: rgba(43, 65, 98, .1) !important;
+}
+
+/* Progress dots (QuestionSet): keep the native behavior, calm the chrome. */
+.h5p-question-set .progress-dot {
+  border-color: rgba(43, 65, 98, .17) !important;
+}
+
+/* Never let an activity blow out narrow parents (phones, the preview modal,
+   split views): media scales, long words break, tables scroll. */
+.h5p-content img,
+.h5p-content video {
+  max-width: 100%;
+  height: auto;
+}
+
+.h5p-content {
+  overflow-wrap: break-word;
+}
+
+.h5p-content table {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}

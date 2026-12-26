@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Acadynex network security: cleartext is never allowed, and debug builds
+  trust user-added CAs so traffic can be inspected on a test device.
+
+  CERTIFICATE PINNING (pending): add a <pin-set> for acadynex.vita-m.com
+  once the live SPKI pins are read from the host. Do NOT ship guessed pins —
+  a wrong pin bricks every API call and classroom join. Generate with:
+    openssl s_client -connect acadynex.vita-m.com:443 -servername acadynex.vita-m.com \
+      | openssl x509 -pubkey -noout \
+      | openssl pkey -pubin -outform der \
+      | openssl dgst -sha256 -binary | openssl enc -base64
+  Pin the leaf AND a backup (the CA intermediate), then set an expiration a
+  month past the certificate renewal date.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

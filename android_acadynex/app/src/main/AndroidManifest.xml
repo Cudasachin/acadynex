@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Networking: the app is a thin host for the Acadynex LMS + plugNmeet classroom. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
+    <!-- Live classroom: plugNmeet calls getUserMedia inside its iframe. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- Keeps the WebView responsive to plugNmeet's permission prompts on 13+. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      Removed with the native screen-share relay (ScreenStreamService):
+        FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION,
+        FOREGROUND_SERVICE_MICROPHONE, FOREGROUND_SERVICE_CAMERA,
+        FOREGROUND_SERVICE_DATA_SYNC, SYSTEM_ALERT_WINDOW, WAKE_LOCK,
+        REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+      That service published into the removed /mobile-share socket namespace,
+      which plugNmeet does not speak. Android WebView also cannot service
+      getDisplayMedia, so screen share is a web-app feature.
+    -->
+
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application
+        android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Acadynex"
+        tools:targetApi="34">
+
+        <!-- Launcher splash -->
+        <activity
+            android:name=".ui.SplashActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Acadynex">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Native login -->
+        <activity
+            android:name=".ui.LoginActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Native dashboard (classes + batches) -->
+        <activity
+            android:name=".ui.DashboardActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
+        <!-- Classroom host: WebView + plugNmeet iframe -->
+        <activity
+            android:name=".ui.MeetingActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode|smallestScreenSize|density"
+            android:launchMode="singleTask" />
+
+    </application>
+
+</manifest>

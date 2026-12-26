@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#2B4162" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0D1119" media="(prefers-color-scheme: dark)" />
+    <!-- Pinch zoom must stay available: `user-scalable=no, maximum-scale=1.0`
+         is a WCAG 1.4.4 failure, and the 40+ institute directors using this on
+         tablets are exactly the people who need it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script src="/theme-init.js"></script>
+    <title>Acadynex: The Operating System for Modern Learning Institutes</title>
+    <meta name="description" content="Acadynex is the academic operating system for universities, coaching institutes, corporate upskilling, STEM bootcamps and professional academies: low-latency live classrooms, interactive courseware, a fee ledger that doubles as classroom access, and built-in learning analytics." />
+    <meta name="application-name" content="Acadynex" />
+    <meta name="apple-mobile-web-app-title" content="Acadynex" />
+    <meta property="og:site_name" content="Acadynex" />
+    <meta property="og:title" content="Acadynex: The Operating System for Modern Learning Institutes" />
+    <meta property="og:description" content="Live classrooms, a fee ledger that doubles as classroom access, CBT assessment and learning analytics, in one platform you own." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/brand/exports/acadynex-og-social-primary-navy-2400x1260.png" />
+    <meta property="og:image:width" content="2400" />
+    <meta property="og:image:height" content="1260" />
+    <meta property="og:image:alt" content="Acadynex: Every learning sphere. One platform." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Acadynex: The Operating System for Modern Learning Institutes" />
+    <meta name="twitter:description" content="Live classrooms, interactive courseware, a fee ledger that doubles as classroom access, CBT assessment and learning analytics." />
+    <meta name="twitter:image" content="/brand/exports/acadynex-og-social-primary-navy-2400x1260.png" />
+    <!-- Inter is self-hosted from /fonts (SIL OFL). Neulis Sans Medium is the
+         brand face first in the stack; it is licensed and not supplied, so the
+         page paints in Inter until the licensed NeulisSans-Medium.woff2 is
+         dropped into /fonts and its @font-face is uncommented in src/index.css. -->
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-v12-latin-regular.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-v12-latin-600.woff2" crossorigin />
+    <style>
+      * { box-sizing: border-box; }
+      html { background: #F5F0F6; }
+      html.dark { background: #0D1119; }
+      html, body, #root {
+        /* clip, not hidden: hidden turns this into a scroll container and
+           silently disables every position: sticky header in the app. */
+        overflow-x: clip;
+        width: 100%;
+        max-width: 100vw;
+        margin: 0;
+        padding: 0;
+      }
+      /* The brand stack, mirrored from the token layer so the pre-hydration
+         frame already paints in the right face. */
+      body {
+        font-family: 'Neulis Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

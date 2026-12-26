@@ -1,0 +1,65 @@
+{
+  "name": "acadynex-backend",
+  "version": "1.0.0",
+  "description": "Backend API for Language LMS Platform",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node --max-old-space-size=768 src/server.js",
+    "dev": "node --watch --max-old-space-size=768 src/server.js",
+    "seed:demo": "node src/seeds/seed_demo_data.js",
+    "test": "node tests/plugnmeet-adapter.test.cjs && node tests/plugnmeet-live-integration.test.cjs && node tests/assessment-load.test.cjs && node tests/assessment-integrity.test.cjs && node tests/certificates.test.cjs && node tests/ai-transcription.test.cjs && node tests/plugnmeet-webhook.test.cjs && node tests/plugnmeet-webhook-secret.test.cjs && node tests/plugnmeet-recording-path.test.cjs && node tests/recording-sync.test.cjs && node tests/payment-integrity.test.cjs && node tests/drm-sign.test.cjs && node tests/webhook-http.test.cjs && node tests/security-middleware.test.cjs && node tests/rate-limit-matrix.test.cjs && node tests/authz-money.test.cjs && node tests/password-reset.test.cjs && node tests/assessment-grading.test.cjs && node tests/email-service.test.cjs && node tests/outbox-concurrency.test.cjs && node tests/comms.test.cjs && node tests/hardening.test.cjs && node tests/feature-pack.test.cjs && node tests/digest-concurrency.test.cjs && node tests/ai.test.cjs && node tests/media-admission.test.cjs && node tests/learning-analytics.test.cjs && node tests/learning-analytics-sql.test.cjs && node tests/report-card-batch.test.cjs && node tests/auth-cache.test.cjs && node tests/recording-stream-lookup.test.cjs && node tests/bulk-import-batch.test.cjs && node tests/transcription-stream.test.cjs && node tests/risk-trend.test.cjs && node tests/crm-funnel.test.cjs && node tests/bulk-import-parser.test.cjs && node tests/device-identity.test.cjs && node tests/recording-authz.test.cjs && node tests/library-clips.test.cjs && node tests/storage-stats.test.cjs && node tests/gcs-backup.test.cjs && node tests/billing.test.cjs && node tests/subscriptions.test.cjs && node tests/invoices.test.cjs && node tests/auto-invoice.test.cjs && node tests/billing-schema.test.mjs && node tests/scheduling.test.cjs && node tests/analytics.test.cjs && node tests/comms-automation.test.cjs && node tests/crm.test.cjs && node tests/corporate.test.cjs && node tests/exams.test.cjs && node tests/examRoutes.test.cjs && node tests/growth.test.cjs && node tests/whitelabel.test.cjs && node tests/social.test.cjs && node tests/progress.test.cjs && node tests/migrate.test.cjs && node tests/push.test.cjs && node tests/payroll.test.cjs && node tests/alumniVisa.test.cjs && node tests/waba.test.cjs && node tests/wa-sender-platform.test.cjs && node tests/crm-corp-security.test.cjs && node tests/chat-storage.test.cjs && node tests/proctor-consents.test.cjs && node tests/batch-order-binding.test.cjs && node tests/batch-id-cards-authz.test.cjs && node tests/migration-atomicity.test.cjs && node tests/batch-financial-tx.test.cjs && node tests/assessment-set-based.test.cjs && node tests/refund-intent.test.cjs && node tests/logout-socket.test.cjs && node tests/jwt-cutoff.test.cjs && node tests/startup-guards.test.cjs && node tests/payment-link-status.test.cjs && node tests/upload-scan.test.cjs && node tests/scope-small-fixes.test.cjs && node tests/invoice-counter.test.cjs && node tests/unit-over-consumption.test.cjs && node tests/reconcile-equivalence.test.cjs && node tests/security-hardening-fixes.test.cjs && node tests/socket-origin.test.cjs && node tests/csp-enforcement.test.cjs && node tests/no-fail-open-requires.test.cjs && node tests/metering-wiring.test.cjs && node tests/bugfixes-regression.test.cjs",
+    "verify:db": "node scripts/validate-migrations.mjs --flows",
+    "verify:tree": "node scripts/verify-tree.cjs"
+  },
+  "keywords": [
+    "lms",
+    "education",
+    "language-learning"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@lumieducation/h5p-express": "^10.0.5",
+    "@lumieducation/h5p-server": "^10.0.4",
+    "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "bcryptjs": "^3.0.3",
+    "compression": "^1.8.2",
+    "cors": "^2.8.6",
+    "dotenv": "^17.3.1",
+    "exceljs": "^4.4.0",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.7.1",
+    "helmet": "^8.3.0",
+    "ioredis": "^5.4.1",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.1.1",
+    "node-cron": "^3.0.3",
+    "nodemailer": "^10.0.16",
+    "pg": "^8.20.0",
+    "plugnmeet-sdk-js": "^2.3.0",
+    "qrcode": "^1.5.4",
+    "razorpay": "^2.9.6",
+    "socket.io": "^4.8.3",
+    "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.8"
+  },
+  "overrides": {
+    "uuid": "^11.1.1",
+    "qs": "^6.17.1",
+    "ws": "^8.23.1",
+    "jsonpath": "^1.3.0",
+    "underscore": "^1.13.8",
+    "image-size": "^2.3.0",
+    "@lumieducation/h5p-express": {
+      "express": {
+        "body-parser": "1.20.9",
+        "path-to-regexp": "0.1.13"
+      }
+    }
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

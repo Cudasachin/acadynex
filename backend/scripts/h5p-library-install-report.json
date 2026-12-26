@@ -1,0 +1,29 @@
+{
+  "generated_at": "2026-10-24T04:43:21.496Z",
+  "finished_at": "2026-10-24T04:43:21.498Z",
+  "libraries_dir": "C:\\Users\\HP\\AppData\\Local\\Temp\\h5pinstall\\libraries",
+  "attempted": 1,
+  "installed_ok": 0,
+  "failed": 1,
+  "libraries_on_disk": 0,
+  "installed_libraries": [],
+  "not_in_hub": [
+    "Page",
+    "The Chase",
+    "Multipoll",
+    "Word Cloud",
+    "Emoji Cloud"
+  ],
+  "results": [
+    {
+      "id": "H5P.MultiChoice",
+      "status": "failed",
+      "errors": [
+        "installLibraryFromHub(id, user): libraryManager.installLibraryFromHub is not a function",
+        "installLibraryFromHub(id): libraryManager.installLibraryFromHub is not a function",
+        "installLibrariesFromHub([id], user): libraryManager.installLibrariesFromHub is not a function"
+      ],
+      "duration_ms": 1
+    }
+  ]
+}

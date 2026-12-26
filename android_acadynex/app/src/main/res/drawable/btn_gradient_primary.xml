@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Primary action (Sign In / Join classroom / Launch class).
+
+  On the Acadynex dark shell the accent is the lightened navy #A9BFE2 with
+  dark #0D1119 ink on top, so the CTA stays legible without leaving the
+  navy ramp. Text on this drawable must use @color/on_accent.
+-->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#330D1119">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="@color/primary_light"
+                android:endColor="@color/accent_ink"
+                android:angle="0" />
+            <corners android:radius="14dp" />
+        </shape>
+    </item>
+</ripple>

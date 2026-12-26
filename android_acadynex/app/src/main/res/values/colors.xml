@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      ACADYNEX palette.
+
+      The brand pair is Acadynex Navy #2B4162 and Acadynex Light #F5F0F6.
+      The Android shell is a dark canvas in both system themes, so the
+      surface and ink ramps follow the Acadynex dark theme (navy-black
+      surfaces, Acadynex Light ink) and the accent that carries a fill on
+      those dark surfaces is the lightened navy #A9BFE2, with #0D1119 ink
+      on top of it.
+    -->
+    <color name="acadynex_navy">#2B4162</color>
+    <color name="acadynex_light">#F5F0F6</color>
+
+    <!-- Brand accents -->
+    <color name="primary">@color/acadynex_navy</color>
+    <color name="primary_variant">#1D2E48</color>
+    <color name="primary_light">#A9BFE2</color>
+    <color name="accent_ink">#C9DAF2</color>
+    <color name="primary_glow">#332B4162</color>
+
+    <!-- Dark surfaces (canvas / slab / card / inset) -->
+    <color name="bg_dark">#0D1119</color>
+    <color name="bg_card">#161C28</color>
+    <color name="bg_card_secondary">#121722</color>
+    <color name="bg_input">#1E2533</color>
+    <color name="border_dark">#17FFFFFF</color>
+    <color name="border_light">#29FFFFFF</color>
+    <color name="on_accent">@color/bg_dark</color>
+
+    <!-- Ink (Acadynex Light family) -->
+    <color name="text_primary">@color/acadynex_light</color>
+    <color name="text_secondary">#C3C0CD</color>
+    <color name="text_muted">#94919F</color>
+
+    <!-- Status colours (semantic, outside the brand ramp) -->
+    <color name="accent_live">#EF4444</color>
+    <color name="accent_live_dark">#DC2626</color>
+    <color name="accent_live_bg">#250E12</color>
+    <color name="accent_success">#10B981</color>
+    <color name="accent_warning">#F59E0B</color>
+
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="transparent">#00000000</color>
+</resources>

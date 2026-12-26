@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Acadynex — responsive verification</title>
+<style>
+  body { font: 12px/1.4 ui-monospace, monospace; margin: 0; padding: 16px; background: #fff; color: #111; }
+  .row { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+  .frame { border: 1px solid #bbb; }
+  .frame > p { margin: 0; padding: 4px 6px; background: #eee; }
+  iframe { border: 0; display: block; }
+  #report { white-space: pre-wrap; margin-top: 20px; font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="row" id="row"></div>
+<div id="report">measuring…</div>
+<script>
+const WIDTHS = [360, 768, 1024, 1440];
+const HEIGHT = 820;
+
+(async () => {
+  const row = document.getElementById('row');
+  const frames = [];
+
+  for (const w of WIDTHS) {
+    const wrap = document.createElement('div');
+    wrap.className = 'frame';
+    const cap = document.createElement('p');
+    cap.textContent = w + 'px';
+    const f = document.createElement('iframe');
+    f.width = w; f.height = HEIGHT;
+    f.src = '/';
+    wrap.appendChild(cap);
+    wrap.appendChild(f);
+    row.appendChild(wrap);
+    frames.push({ w, f });
+  }
+
+  const results = [];
+  for (const { w, f } of frames) {
+    // Wait for the frame to mount.
+    for (let i = 0; i < 60; i += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      try { if (f.contentDocument && f.contentDocument.getElementById('root').children.length) break; } catch (e) { /* cross-origin */ }
+    }
+    const d = f.contentDocument;
+    const win = f.contentWindow;
+    const html = d.documentElement;
+
+    // Any element wider than the viewport means a horizontal overflow.
+    let overflow = [];
+    for (const el of d.querySelectorAll('body *')) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.right > w + 1.5) {
+        overflow.push((el.tagName + '.' + (el.className || '').toString().split(' ').slice(0, 2).join('.')).slice(0, 70)
+          + ' right=' + Math.round(r.right));
+        if (overflow.length > 3) break;
+      }
+    }
+
+    const cs = win.getComputedStyle(html);
+    const nav = d.querySelector('nav');
+    const logo = nav && nav.querySelector('img');
+    const h1 = d.querySelector('h1');
+
+    results.push({
+      width: w,
+      theme: html.className || 'light',
+      canvas: cs.getPropertyValue('--canvas').trim(),
+      acc: cs.getPropertyValue('--acc').trim(),
+      scrollW: d.documentElement.scrollWidth,
+      overflow: overflow,
+      navLogo: logo ? logo.getAttribute('src').split('/').pop() : null,
+      logoBox: logo ? [Math.round(logo.getBoundingClientRect().width), Math.round(logo.getBoundingClientRect().height)] : null,
+      h1Size: h1 ? win.getComputedStyle(h1).fontSize : null,
+      h1Text: h1 ? h1.textContent.trim().slice(0, 24) : null,
+      bodyFont: win.getComputedStyle(d.body).fontFamily.split(',')[0],
+      textNodes: d.body.textContent.trim().length,
+    });
+  }
+
+  document.getElementById('report').textContent = JSON.stringify(results, null, 1);
+  window.__responsive = JSON.stringify(results, null, 1);
+})();
+</script>
+</body>
+</html>

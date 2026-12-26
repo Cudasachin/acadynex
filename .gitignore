@@ -1,0 +1,31 @@
+# Dependencies & build output (install with `npm ci` in frontend/ and backend/)
+node_modules/
+frontend/dist/
+frontend/node_modules/
+backend/node_modules/
+
+# Local environment / secrets — copy `.env.example` and fill in real values
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env.production
+frontend/.env.production.local
+
+# Uploads / runtime data
+backend/uploads/
+backend/chat_data/
+backend/class-recordings/
+*.log
+
+# Android build output
+android_acadynex/app/build/
+android_acadynex/build/
+android_acadynex/.gradle/
+android_acadynex/.kotlin/
+android_acadynex/.idea/
+android_acadynex/local.properties
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

@@ -1,0 +1,863 @@
+/* ==========================================================================
+   Acadynex LMS — custom theme for the embedded plugNmeet classroom
+   ==========================================================================
+   Injected into the plugNmeet iframe via `custom_design.custom_css_url`
+   (see backend/src/services/plugnmeetAdapter.js).
+
+   Layout contract this file must not break
+   ------------------------------------------
+   plugNmeet mounts the video strip alongside the whiteboard whenever the
+   board is open (`useVideoLayout` sets showVerticalVideoView = true when
+   isActiveWhiteboard), and reserves a gutter for it with padding on
+   `.middle-fullscreen-wrapper.verticalsWebcamsActivated`:
+       desktop  -> pe-[212px]
+       portrait -> pb-[110px]   (and the strip becomes a full-width bottom bar)
+   So the board lives in the remaining box, and the strip owns the gutter.
+   Rules that force width/height on `.excalidraw-wrapper` defeat that
+   reservation and let the opaque tiles paint over the board.
+   ========================================================================== */
+
+/* ── 1. Global font ───────────────────────────────────────────────────────────
+   Deliberately does NOT set background-color or color: those used to be
+   forced dark/light here for BOTH themes, which painted a black canvas on the
+   white theme and left modals with near-white text on white panels. Surface
+   colours now come from the --pnm-* variables in the client's variables.css.
+
+   The classroom is a same-origin iframe, so it cannot inherit the SPA's
+   @font-face rules and declares the Acadynex stack itself: Neulis Sans Medium
+   first (licensed, not supplied), then the self-hosted Inter files it can
+   fetch from /fonts (SIL OFL). No third-party font CDN is contacted. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/inter-v12-latin-regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/inter-v12-latin-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/inter-v12-latin-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/inter-v12-latin-700.woff2") format("woff2");
+}
+
+body,
+#plugNmeet-app {
+  font-family: "Neulis Sans", "Inter", "InterVariable", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── 2. Branding removal ──────────────────────────────────────────────────── */
+.copyright-text,
+[class*="copyright"],
+a[href*="plugnmeet.org"],
+.waiting-room-logo-img[src*="plugnmeet"] {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
+
+header .cursor-pointer:has(img),
+header .cursor-pointer img {
+  max-height: 36px !important;
+  width: auto !important;
+  object-fit: contain !important;
+}
+
+/* ── 3. Top header ──────────────────────────────────────────────────────────
+   The header keeps the client's own stacking (z-99999 in its markup): an
+   earlier revision forced z-40 here, and the notification dropdown — a fixed
+   panel with no z-index of its own, painted inside the header's stacking
+   context — slid UNDER the side panel (45) and the whiteboard overlays and
+   read as a transparent, clipped box. Header chrome is transient menus; it
+   belongs on top. Layout sizing stays. */
+header {
+  height: 44px !important;
+  padding: 0 16px !important;
+  z-index: 99999 !important;
+}
+
+header h1,
+header h2,
+header [class*="title"],
+header [class*="room-name"] {
+  font-weight: 700 !important;
+  font-size: 15px !important;
+  letter-spacing: -0.01em;
+}
+
+header button {
+  border-radius: 10px !important;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+header button:hover {
+  background-color: rgba(128, 128, 128, 0.14) !important;
+}
+
+/* The notification dropdown ships with a side-only border, no shadow and no
+   z-index of its own, so on the live page it read as a flat translucent box
+   bleeding into whatever sat behind it. Solid surface, full border, shadow. */
+.notifications-panel {
+  background: var(--pnm-panel) !important;
+  border: 1px solid var(--pnm-panel-border) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28) !important;
+  overflow: hidden auto !important;
+}
+
+/* ── 4. Main canvas & video tiles ──────────────────────────────────────────── */
+#plugNmeet-app,
+.middle-fullscreen-wrapper,
+.all-webcam-wrapper {
+  background-color: var(--pnm-canvas) !important;
+}
+
+.pnm-webcam,
+.all-webcam-wrapper-inner > div,
+.vertical-webcams-wrapper > div {
+  border-radius: 16px !important;
+  overflow: hidden !important;
+  background: #0D1119 !important;
+  border: 1px solid rgba(255, 255, 255, 0.07) !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4) !important;
+  transition: transform 0.25s ease, box-shadow 0.25s ease,
+    border-color 0.25s ease !important;
+}
+
+/* Active-speaker ring. The client marks the speaking tile with the `speaking`
+   class on `.video-camera-item` — an earlier revision of this file targeted
+   `.pnm-webcam.active-speaker`, a selector the client never emits, which is
+   why the speaking indicator silently disappeared. Deliberately a tight 2px
+   ring with NO outer glow: a wide bloom around every tile read as a coloured
+   panel sitting over the whiteboard whenever the strip overlapped the board.
+   The ring is the LIGHTENED navy (#8FA3C0) rather than the brand navy itself
+   — a navy ring on a dark video tile would be invisible. */
+.video-camera-item.speaking {
+  border-color: #8FA3C0 !important;
+  box-shadow: 0 0 0 2px #8FA3C0 !important;
+}
+
+.pnm-webcam .name-tag,
+.name-tag {
+  background: rgba(13, 17, 25, 0.75) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 8px !important;
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: #F5F0F6 !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3) !important;
+}
+
+/* ── 5. Footer toolbar ──────────────────────────────────────────────────────
+   Layout only: colours come from common.css + the --pnm-* palette. */
+footer {
+  padding: 5px 10px !important;
+  z-index: 40 !important;
+}
+@media (min-width: 768px) {
+  footer {
+    padding: 5px 16px !important;
+  }
+}
+
+footer button,
+footer [role="button"] {
+  border-radius: 12px !important;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  border: 1px solid var(--pnm-panel-border) !important;
+}
+
+footer button:hover {
+  transform: translateY(-2px) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25) !important;
+}
+
+footer button[aria-label*="Leave" i],
+footer button[aria-label*="End" i],
+footer button.bg-Red-500,
+footer button.btn-danger,
+footer .end-call-btn,
+footer .end-meeting-btn button {
+  background: #D92D20 !important;
+  background-image: none !important;
+  color: #ffffff !important;
+  border: none !important;
+  box-shadow: 0 4px 14px rgba(217, 45, 32, 0.25) !important;
+  font-weight: 700 !important;
+}
+
+/* ── 6. Side panel (chat, participants, settings) ────────────────────────────
+   Palette-driven: the old rule forced a near-black panel in BOTH themes,
+   which is the "sidebar stays dark in light mode" report. */
+.side-panel-wrapper,
+aside {
+  background: var(--pnm-panel) !important;
+  backdrop-filter: blur(24px) !important;
+  -webkit-backdrop-filter: blur(24px) !important;
+  border-left: 1px solid var(--pnm-panel-border) !important;
+  /* The old bloom made the panel shout over the room; it sits quiet now. */
+  box-shadow: -2px 0 12px rgba(0, 0, 0, 0.08) !important;
+  z-index: 45 !important;
+  color: var(--pnm-ink);
+}
+
+.side-panel-wrapper .tablist button {
+  border-radius: 10px !important;
+  font-weight: 600 !important;
+  font-size: 13px !important;
+  transition: all 0.2s ease !important;
+}
+
+.chat-item {
+  border-radius: 14px !important;
+  padding: 10px 14px !important;
+  margin-bottom: 8px !important;
+}
+
+.side-panel-wrapper textarea,
+.side-panel-wrapper input[type="text"] {
+  border-radius: 12px !important;
+  background: var(--pnm-input-bg) !important;
+  border: 1px solid var(--pnm-panel-border) !important;
+  color: var(--pnm-input-ink) !important;
+  transition: border-color 0.2s, box-shadow 0.2s !important;
+}
+
+.side-panel-wrapper textarea:focus,
+.side-panel-wrapper input[type="text"]:focus {
+  border-color: #7C92B0 !important;
+  box-shadow: 0 0 0 2px rgba(124, 146, 176, 0.30) !important;
+  outline: none !important;
+}
+
+/* ── 7. Dialog portal root ───────────────────────────────────────────────────
+   The portal root is a normal-flow container. An earlier revision forced
+   `position: relative` on it, which changed the containing block of every
+   dialog inside and is how whiteboard dialogs ended up mis-stacked. Only the
+   z-index is wanted. */
+#headlessui-portal-root {
+  z-index: 99999;
+}
+
+/* ==========================================================================
+   7a. WHITEBOARD — keep the board above the video strip, and clickable
+   ==========================================================================
+   THE BUG THIS FIXES
+   ------------------
+   The strip and the board are SIBLINGS inside LayoutWrapper, with:
+
+       .vertical-webcams-wrapper … absolute z-20   (verticalLayout.tsx:155)
+       .excalidraw-wrapper        … relative z-10  (whiteboard/index.tsx)
+
+   So the opaque camera tiles painted OVER the Excalidraw controls. The tool
+   and option buttons were both visually covered and unclickable, because the
+   tiles are opaque blocks. On phones/tablets the strip becomes a full-width
+   bottom bar (start-0 end-0 w-full h-[110px]) and covers even more.
+
+   Fix 1 — the board must out-rank the strip. z-20 is the strip, so 30 clears it.
+   Fix 2 — do NOT force width/height on the wrapper: that defeats the padding
+   reservation plugNmeet relies on to keep the two from overlapping in the first
+   place. */
+.excalidraw-wrapper {
+  position: relative;
+  z-index: 30;
+}
+
+/* Defence in depth: the strip must never intercept a whiteboard click, even if
+   a future layout change reintroduces geometric overlap. The tiles themselves
+   stay interactive. */
+.vertical-webcams-wrapper,
+.all-webcam-wrapper {
+  pointer-events: none;
+}
+.vertical-webcams-wrapper > *,
+.all-webcam-wrapper > * {
+  pointer-events: auto;
+}
+
+/* ==========================================================================
+   7b. WHITEBOARD — anchor every option to the LEFT edge
+   ==========================================================================
+   Excalidraw spreads its controls around: tool palette top-left, the
+   selected-tool/shape OPTIONS in a panel that can land top-centre or
+   bottom-centre, app menu top-centre. The right-hand column belongs to the
+   video strip, so anything landing there is covered or cramped — and in
+   portrait the strip is a full-width bottom bar.
+
+   Everything option-related is pinned into one left-hand column, stacked
+   top-to-bottom. z-index 5 clears Excalidraw's own --zIndex-layerUI: 4. */
+.excalidraw .panelColumn,
+.excalidraw .App-menu_top,
+.excalidraw .App-menu_bottom,
+.excalidraw .App-bottom-bar,
+.excalidraw .App-menu_left,
+.excalidraw .selected-shape-actions-container,
+.excalidraw .App-top-bar,
+.excalidraw .App-menu_center {
+  left: 0.5rem !important;
+  right: auto !important;
+  transform: none !important;
+  margin-inline: 0 !important;
+  z-index: 5 !important;
+}
+
+/* Stack the column so nothing overlaps anything else. */
+.excalidraw .App-menu_top,
+.excalidraw .App-top-bar {
+  top: 0.5rem !important;
+  bottom: auto !important;
+}
+.excalidraw .panelColumn,
+.excalidraw .selected-shape-actions-container {
+  top: 4.75rem !important;
+  bottom: auto !important;
+}
+.excalidraw .App-menu_bottom,
+.excalidraw .App-bottom-bar,
+.excalidraw .App-menu_left {
+  top: auto !important;
+  bottom: 0.5rem !important;
+}
+
+/* NOTE — no rule for `.excalidraw .menu` (the Files pill) on purpose. It used
+   to be dragged to an absolute `left: 3.5rem`, which stacked it onto the
+   hamburger menu. Excalidraw renders it in its own top toolbar row, where it
+   flows with the tools and cannot overlap anything; the override was the
+   overlap. */
+
+/* Excalidraw portals its dropdowns, dialogs and colour pickers onto <body>,
+   outside .excalidraw-wrapper. They must outrank the plugNmeet header (40),
+   footer (40) and side panel (45) or their items are unclickable for the same
+   reason as above. */
+.excalidraw-modal-container,
+.excalidraw .Stackable,
+.excalidraw .dropdown-menu,
+.excalidraw .color-picker,
+.excalidraw .App-bottom-bar .dropdown-menu,
+.excalidraw .App-menu_top .dropdown-menu,
+.excalidraw .App-menu_bottom .dropdown-menu,
+.excalidraw .ToolIcon__popover,
+.excalidraw-dialog,
+.excalidraw .modal {
+  z-index: 100000 !important;
+  pointer-events: auto !important;
+}
+
+/* The toolbar islands must accept pointer events even though an ancestor was
+   made click-through above. */
+.excalidraw .App-toolbar-container,
+.excalidraw .panelColumn,
+.excalidraw .App-bottom-bar,
+.excalidraw .App-menu_top,
+.excalidraw .App-menu_bottom,
+.excalidraw .Island,
+.excalidraw .ToolIcon {
+  pointer-events: auto !important;
+}
+
+/* Do not let the board's own canvas swallow clicks aimed at the controls
+   above it. */
+.excalidraw .excalidraw-canvas {
+  z-index: var(--zIndex-canvas) !important;
+}
+.excalidraw .excalidraw-interactive {
+  z-index: var(--zIndex-interactiveCanvas) !important;
+}
+
+/* ── 7c. Small-screen (6.3" phones, 360px–412px) layout & scroll safety ────
+ * 1. Keep every footer icon (including active mic/cam options + REC + End)
+ *    inside 360px–412px phones without clipping off the right edge.
+ * 2. Use max-height: 100% (never 100dvh, which over-reports inside iOS
+ *    iframes) so camera/mic/settings modals and the pre-join screen always
+ *    scroll smoothly to their bottom buttons. */
+@media (max-width: 767px) {
+  #main-header {
+    padding: 0 10px !important;
+  }
+  #main-footer {
+    padding: 4px 6px !important;
+  }
+  #main-footer .footer-inner {
+    gap: 4px !important;
+  }
+  #main-footer .footer-left {
+    width: auto !important;
+    gap: 4px !important;
+  }
+  #main-footer .footer-middle {
+    gap: 4px !important;
+    scrollbar-width: none;
+  }
+  #main-footer .footer-middle::-webkit-scrollbar {
+    display: none;
+  }
+  #main-footer .footer-icon:not(.reactions):not(.footer-icon-bg),
+  #main-footer .reactions > button {
+    min-width: 36px !important;
+    height: 36px !important;
+    border-width: 2px !important;
+  }
+  #main-footer .footer-menu,
+  #main-footer .participants,
+  #main-footer .message,
+  #main-footer .recorder-icon,
+  #main-footer button[aria-label*="End" i],
+  #main-footer button[aria-label*="Leave" i],
+  #main-footer .reactions > button {
+    width: 36px !important;
+  }
+  #main-footer .microphone-wrap > button,
+  #main-footer .cam-wrap > button {
+    width: 28px !important;
+  }
+  #main-footer .microphone-wrap .menu button,
+  #main-footer .cam-wrap .menu button {
+    width: 18px !important;
+    height: 32px !important;
+  }
+}
+
+/* Compact 6.3" / narrow phones (≤420px): keep all 8 controls including
+   active mic/cam dropdown arrows + REC + End comfortably inside 360px. */
+@media (max-width: 420px) {
+  #main-footer {
+    padding: 4px !important;
+  }
+  #main-footer .footer-inner,
+  #main-footer .footer-left,
+  #main-footer .footer-middle {
+    gap: 3px !important;
+  }
+  #main-footer .footer-icon:not(.reactions):not(.footer-icon-bg),
+  #main-footer .reactions > button {
+    min-width: 34px !important;
+    height: 34px !important;
+  }
+  #main-footer .footer-menu,
+  #main-footer .participants,
+  #main-footer .message,
+  #main-footer .recorder-icon,
+  #main-footer button[aria-label*="End" i],
+  #main-footer button[aria-label*="Leave" i],
+  #main-footer .reactions > button {
+    width: 34px !important;
+  }
+  #main-footer .microphone-wrap > button,
+  #main-footer .cam-wrap > button {
+    width: 26px !important;
+  }
+  #main-footer .microphone-wrap .menu button,
+  #main-footer .cam-wrap .menu button {
+    width: 16px !important;
+    height: 30px !important;
+  }
+}
+
+.empty-stage {
+  background-color: var(--pnm-canvas);
+}
+
+#startupJoinModal {
+  position: fixed !important;
+  inset: 0 !important;
+  height: 100% !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* Keep modals scrollable even if an older client bundle is cached.
+ * max-height: 100% avoids the iOS iframe 100dvh bug. */
+[role="dialog"] .shadow-virtualPOP {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  overflow: hidden;
+}
+[role="dialog"] .shadow-virtualPOP > :first-child,
+[role="dialog"] .shadow-virtualPOP > :nth-child(3) {
+  flex-shrink: 0;
+}
+[role="dialog"] .shadow-virtualPOP > div:nth-child(2) {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* Keep the whiteboard legible on the dark canvas. */
+.excalidraw {
+  --default-button-size: 2rem;
+  --default-icon-size: 0.7rem;
+  --lg-button-size: 2rem;
+  --lg-icon-size: 1rem;
+  --editor-container-padding: 0.5rem;
+  --border-radius-lg: 0.5rem;
+}
+
+/* ── 8. Slim scrollbar ────────────────────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 6px !important;
+  height: 6px !important;
+}
+::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.4) !important;
+  border-radius: 9999px !important;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.65) !important;
+}
+
+/* ==========================================================================
+   9. ACADYNEX NAVY MEETING PALETTE
+   --------------------------------------------------------------------------
+   The client still ships a cobalt token ramp from its own theme. These
+   overrides replace every blue token with the Acadynex Navy / Acadynex Light
+   system, and add the remaining hard-coded accents (chat send, polls, focus,
+   the active-speaker ring) that do not go through a token. Semantic reds stay
+   red.
+
+   Light  — Navy #2B4162 on the Acadynex Light field (#F5F0F6).
+   Dark   — the navy ramp lightened (#A9BFE2) on the deep navy surfaces, so the
+            accent still reads on a dark field without leaving the brand.
+   ========================================================================== */
+
+body {
+  --pnm-canvas: #F5F0F6;
+  --pnm-chrome: rgba(250, 247, 251, 0.92);
+  --pnm-chrome-border: rgba(43, 65, 98, 0.12);
+  --pnm-panel: #FFFFFF;
+  --pnm-panel-border: rgba(43, 65, 98, 0.12);
+  --pnm-ink: #17202F;
+  --pnm-ink-soft: #66728A;
+  --pnm-input-bg: #FFFFFF;
+  --pnm-input-ink: #17202F;
+  --pnm-secondary-btn-bg: #F1EBF5;
+  --pnm-secondary-btn-ink: #2B4162;
+  --pnm-footer-icon-bg: #FFFFFF;
+  --pnm-footer-icon-ink: #2B4162;
+  --pnm-footer-icon-hover: #F7F3F9;
+  --color-primary-color: #2B4162;
+  --color-primaryColor: #2B4162;
+  --color-secondary-color: #66728A;
+  --color-secondaryColor: #66728A;
+  --color-Blue: #2B4162;
+  --color-Dark-blue: #1D2E48;
+  --color-Blue2-50: #F1EBF5;
+  --color-Blue2-500: #2B4162;
+  --color-Blue2-600: #3A5A85;
+  --color-Blue2-700: #2B4162;
+  --color-Blue2-800: #1D2E48;
+  --shadow-input-focus: 0 0 0 3px rgba(43, 65, 98, 0.16);
+}
+
+body.dark {
+  --pnm-canvas: #0D1119;
+  --pnm-chrome: rgba(18, 23, 34, 0.92);
+  --pnm-chrome-border: rgba(255, 255, 255, 0.09);
+  --pnm-chrome-shadow-up: 0 -4px 20px rgba(0, 0, 0, 0.40);
+  --pnm-chrome-shadow-down: 0 4px 20px rgba(0, 0, 0, 0.40);
+  --pnm-panel: #161C28;
+  --pnm-panel-border: rgba(255, 255, 255, 0.10);
+  --pnm-ink: #F2EFF5;
+  --pnm-ink-soft: #C3C0CD;
+  --pnm-input-bg: #1E2533;
+  --pnm-input-ink: #F2EFF5;
+  --pnm-secondary-btn-bg: #1E2533;
+  --pnm-secondary-btn-ink: #F2EFF5;
+  --pnm-footer-icon-bg: #161C28;
+  --pnm-footer-icon-ink: #F2EFF5;
+  --pnm-footer-icon-hover: #232B3B;
+  --color-primary-color: #2B4162;
+  --color-primaryColor: #A9BFE2;
+  --color-secondary-color: #3A5A85;
+  --color-secondaryColor: #C9D3E4;
+  --color-Blue: #2B4162;
+  --color-Dark-blue: #3A5A85;
+  --color-Blue2-50: #1E2533;
+  --color-Blue2-500: #2B4162;
+  --color-Blue2-600: #3A5A85;
+  --color-Blue2-700: #2B4162;
+  --color-Blue2-800: #1D2E48;
+  --shadow-input-focus: 0 0 0 3px rgba(169, 191, 226, 0.18);
+}
+
+/* Text and icon utilities. Their backgrounds are handled by the variables
+   above, so dark mode needs explicit light text or a menu icon would vanish. */
+body .text-Blue,
+body .text-Blue2-500,
+body .text-Blue2-600,
+body .text-Blue2-700,
+body .text-Blue2-800,
+body .text-primaryColor,
+body .text-primary-color,
+body .primaryColor,
+body .secondaryColor,
+body .text-secondary-color,
+body .text-secondaryColor {
+  color: #2B4162 !important;
+}
+body.dark .text-Blue,
+body.dark .text-Blue2-500,
+body.dark .text-Blue2-600,
+body.dark .text-Blue2-700,
+body.dark .text-Blue2-800,
+body.dark .text-primaryColor,
+body.dark .text-primary-color,
+body.dark .primaryColor,
+body.dark .secondaryColor,
+body.dark .text-secondary-color,
+body.dark .text-secondaryColor {
+  color: #A9BFE2 !important;
+}
+
+body.dark .border-Blue,
+body.dark .border-Blue2-500,
+body.dark .border-Blue2-600,
+body.dark .border-Blue2-700,
+body.dark .border-Blue2-800 {
+  border-color: #3A5A85 !important;
+}
+
+/* Active speaker: the lightened brand navy, readable on a dark video tile. */
+.video-camera-item.speaking {
+  border-color: #8FA3C0 !important;
+  box-shadow: 0 0 0 2px #8FA3C0 !important;
+}
+
+/* Focus and selection are brand navy, never cobalt. */
+button,
+[role="button"],
+a,
+input,
+select,
+textarea {
+  --tw-ring-color: rgba(43, 65, 98, 0.35) !important;
+}
+body.dark button,
+body.dark [role="button"],
+body.dark a,
+body.dark input,
+body.dark select,
+body.dark textarea {
+  --tw-ring-color: rgba(169, 191, 226, 0.45) !important;
+}
+button:focus,
+button:focus-visible,
+[role="button"]:focus,
+[role="button"]:focus-visible,
+a:focus,
+a:focus-visible,
+input:focus,
+input:focus-visible,
+select:focus,
+select:focus-visible,
+textarea:focus,
+textarea:focus-visible {
+  outline-color: #2B4162 !important;
+}
+body.dark button:focus,
+body.dark button:focus-visible,
+body.dark [role="button"]:focus,
+body.dark [role="button"]:focus-visible,
+body.dark a:focus,
+body.dark a:focus-visible,
+body.dark input:focus,
+body.dark input:focus-visible,
+body.dark select:focus,
+body.dark select:focus-visible,
+body.dark textarea:focus,
+body.dark textarea:focus-visible {
+  outline-color: #A9BFE2 !important;
+}
+.focus-ring:focus,
+.focus-ring:focus-visible,
+button.focus-ring:focus,
+button.focus-ring:focus-visible,
+[role="button"].focus-ring:focus,
+[role="button"].focus-ring:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 2px rgba(43, 65, 98, 0.35) !important;
+}
+body.dark .focus-ring:focus,
+body.dark .focus-ring:focus-visible,
+body.dark button.focus-ring:focus,
+body.dark button.focus-ring:focus-visible,
+body.dark [role="button"].focus-ring:focus,
+body.dark [role="button"].focus-ring:focus-visible {
+  box-shadow: 0 0 0 2px rgba(169, 191, 226, 0.45) !important;
+}
+
+/* The client's common.css owns `.focus-ring` and loads after this theme in
+   some bundles. This selector deliberately outranks it so a dialog close or
+   the More button cannot fall back to a cobalt ring. */
+html body button.focus-ring:focus,
+html body button.focus-ring:focus-visible,
+html body [role="button"].focus-ring:focus,
+html body [role="button"].focus-ring:focus-visible,
+html body [role="dialog"] button:focus,
+html body [role="dialog"] button:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 2px rgba(43, 65, 98, 0.35) !important;
+}
+html body.dark button.focus-ring:focus,
+html body.dark button.focus-ring:focus-visible,
+html body.dark [role="button"].focus-ring:focus,
+html body.dark [role="button"].focus-ring:focus-visible,
+html body.dark [role="dialog"] button:focus,
+html body.dark [role="dialog"] button:focus-visible {
+  box-shadow: 0 0 0 2px rgba(169, 191, 226, 0.45) !important;
+}
+.search-participants-wrap input:focus,
+.message-form textarea:focus,
+.side-panel-wrapper textarea:focus,
+.side-panel-wrapper input[type="text"]:focus {
+  border-color: #7C92B0 !important;
+  box-shadow: 0 0 0 2px rgba(124, 146, 176, 0.30) !important;
+}
+body.dark .search-participants-wrap input:focus,
+body.dark .message-form textarea:focus,
+body.dark .side-panel-wrapper textarea:focus,
+body.dark .side-panel-wrapper input[type="text"]:focus {
+  border-color: #A9BFE2 !important;
+  box-shadow: 0 0 0 2px rgba(169, 191, 226, 0.25) !important;
+}
+
+/* Native checkboxes and radios (breakout dialogs, lock settings). */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: #2B4162 !important;
+}
+body.dark input[type="checkbox"],
+body.dark input[type="radio"] {
+  accent-color: #A9BFE2 !important;
+}
+
+/* Custom poll checkbox: the checkmark is a white image, so keep the fill dark
+   in both themes and lift the border in dark instead of inverting. */
+input.polls-checkbox:checked {
+  background-color: #2B4162 !important;
+  border-color: #2B4162 !important;
+}
+body.dark input.polls-checkbox:checked {
+  background-color: #3A5A85 !important;
+  border-color: #8FA3C0 !important;
+}
+
+/* Headless UI toggle switches: navy track, white knob. */
+button[role="switch"][aria-checked="true"] {
+  background-color: #2B4162 !important;
+}
+body.dark button[role="switch"][aria-checked="true"] {
+  background-color: #3A5A85 !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+/* Poll result bars previously forced a cobalt gradient. */
+.poll-option-item [class*="bg-Blue"],
+.poll-option-item [class*="bg-primary"] {
+  background: #2B4162 !important;
+  border-radius: 8px !important;
+}
+body.dark .poll-option-item [class*="bg-Blue"],
+body.dark .poll-option-item [class*="bg-primary"] {
+  background: #A9BFE2 !important;
+}
+
+/* Room settings selected tab. */
+.header-room-settings .tablist button[data-selected],
+.header-room-settings .tablist button.border-b-2 {
+  border-color: #2B4162 !important;
+  color: #2B4162 !important;
+}
+body.dark .header-room-settings .tablist button[data-selected],
+body.dark .header-room-settings .tablist button.border-b-2 {
+  border-color: #A9BFE2 !important;
+  color: #A9BFE2 !important;
+}
+
+/* Participant rows: a quiet navy-tinted hover, not a cobalt wash. */
+.all-participants-wrap li:hover {
+  background: rgba(43, 65, 98, 0.05) !important;
+}
+body.dark .all-participants-wrap li:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+/* Chat send: the only control hard-coded to #00A1F2 in the client. */
+button[class*="00A1F2"] {
+  background-color: #2B4162 !important;
+  border-color: #2B4162 !important;
+  color: #ffffff !important;
+}
+button[class*="00A1F2"]:hover {
+  background-color: #1D2E48 !important;
+  border-color: #1D2E48 !important;
+}
+button[class*="00A1F2"]:disabled {
+  opacity: 0.35 !important;
+}
+body.dark button[class*="00A1F2"] {
+  background-color: #A9BFE2 !important;
+  border-color: #A9BFE2 !important;
+  color: #0D1119 !important;
+}
+body.dark button[class*="00A1F2"]:hover {
+  background-color: #C9DAF2 !important;
+  border-color: #C9DAF2 !important;
+}
+body.dark button[class*="00A1F2"] svg path {
+  stroke: #0D1119 !important;
+}
+
+/* Volume slider: a dark thumb on a dark track is not visible. */
+body.dark .range::-webkit-slider-thumb {
+  background: #A9BFE2 !important;
+}
+body.dark .range::-moz-range-thumb {
+  background: #A9BFE2 !important;
+}
+
+/* End call keeps its semantic red, but flat and calm instead of a gradient. */
+footer button[aria-label*="Leave" i],
+footer button[aria-label*="End" i],
+footer button.bg-Red-500,
+footer button.btn-danger,
+footer .end-call-btn,
+footer .end-meeting-btn button {
+  background: #D92D20 !important;
+  background-image: none !important;
+  border: none !important;
+  box-shadow: 0 4px 14px rgba(217, 45, 32, 0.25) !important;
+}
+footer button[aria-label*="Leave" i]:hover,
+footer button[aria-label*="End" i]:hover,
+footer button.bg-Red-500:hover,
+footer button.btn-danger:hover,
+footer .end-call-btn:hover,
+footer .end-meeting-btn button:hover {
+  background: #B42318 !important;
+}

@@ -1,0 +1,1 @@
+﻿{"name":"acadynex-brand-scripts","private":true,"version":"1.0.0","description":"Acadynex brand export + verification scripts","scripts":{"brand:exports":"node generate_brand_exports.cjs","brand:verify":"node verify_brand_exports.cjs"},"dependencies":{"@resvg/resvg-js":"2.6.2"}}

@@ -1,0 +1,17 @@
+node_modules
+npm-debug.log
+.env
+.env.local
+.env.development
+.git
+.gitignore
+README.md
+*.md
+.DS_Store
+.vscode
+.idea
+
+# A locally built `dist/` must never reach the image: the Dockerfile builds
+# the SPA itself, and a stale local bundle silently shadowing the fresh one
+# was the whole problem with the previous single-stage image.
+dist

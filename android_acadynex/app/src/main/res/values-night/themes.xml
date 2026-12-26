@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      Night variant of Theme.Acadynex.
+
+      The app shell is already a dark Acadynex canvas in both system themes.
+      At night the Material accent follows the Acadynex dark theme: the
+      lightened navy #A9BFE2 carries the fill and takes dark #0D1119 ink,
+      because brand navy alone cannot carry a fill on a dark surface.
+    -->
+    <style name="Theme.Acadynex" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/primary_light</item>
+        <item name="colorPrimaryVariant">@color/primary</item>
+        <item name="colorOnPrimary">@color/on_accent</item>
+        <item name="colorSecondary">@color/primary_light</item>
+        <item name="colorSecondaryVariant">@color/accent_ink</item>
+        <item name="colorOnSecondary">@color/on_accent</item>
+        <item name="android:statusBarColor">@color/bg_dark</item>
+        <item name="android:navigationBarColor">@color/bg_dark</item>
+        <item name="android:windowBackground">@color/bg_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
+    </style>
+</resources>

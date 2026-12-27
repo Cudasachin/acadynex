@@ -1,0 +1,8 @@
+log
+*.log
+.DS_Store
+npm-debug.log*
+src/assets/config.js
+.idea/
+node_modules/
+yarn.lock

@@ -1,0 +1,18 @@
+version: v2
+managed:
+  enabled: true
+  override:
+    - field_option: jstype
+      value: JS_STRING
+plugins:
+  - local: protoc-gen-es
+    out: src/gen
+    opt:
+     - target=ts
+inputs:
+  - directory: ../proto_files
+  - module: buf.build/bufbuild/protovalidate
+  - proto_file: ../tmp/livekit-protocol/protobufs/logger/options.proto
+    include_package_files: true
+  - proto_file: ../tmp/livekit-protocol/protobufs/livekit_models.proto
+    include_package_files: true

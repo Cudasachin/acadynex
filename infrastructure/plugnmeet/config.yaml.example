@@ -1,0 +1,260 @@
+## ============================================================================
+## plugNmeet Server Configuration for Acadynex LMS
+## ============================================================================
+## Based on the official plugNmeet v2.4 config schema
+## (github.com/mynaparrot/plugNmeet-server config_sample.yaml).
+##
+## This file is mounted into the plugnmeet-server container at /app/config.yaml
+## (the server's entrypoint cd's into /app and reads ./config.yaml).
+##
+## Tuned for an 8 GB / 2-core KVM:
+##   - max_participants: 150 is a CEILING (see room_default_settings below), not
+##     a claim that 2 cores can carry 150 media streams — that is unmeasured.
+##   - analytics / artifacts / insights / shared-notepad / SIP disabled
+##   - recorder limits are set in docker-compose + recorder-config.yaml
+##     (recording slots, not participant slots, cap how many classes run at once)
+## ============================================================================
+
+## Note: All IDs must contain only valid characters.
+## Permitted characters: (a - z), (A - Z), (0 - 9), hyphen (-), and underscore (_)
+client:
+  port: 7880
+  # debug=true allows the auto_client_download server_url to contain
+  # 'localhost' during local/staging testing. Set false + public domain in prod.
+  debug: false
+  # The plugNmeet web client is downloaded at startup into this path via
+  # auto_client_download (recommended for containerized deployments).
+  path: "./client/dist"
+  ## Required for authentication. Must match backend/.env PLUGNMEET_API_*
+  api_key: CHANGE_ME
+  secret: CHANGE_ME
+  # Token validity duration. The client auto-renews the token.
+  token_validity: 10m
+  webhook_conf:
+    # Acadynex LMS receives plugNmeet events here
+    enable: true
+    # Backend runs on the Docker host (port 5001). host.docker.internal is
+    # enabled for the container via extra_hosts host-gateway.
+    url: "http://host.docker.internal:5001/api/webhooks/plugnmeet"
+    # We use a single global webhook URL; per-meeting URLs are not needed.
+    enable_for_per_meeting: false
+  prometheus:
+    enable: true
+    metrics_path: "/metrics"
+    username: "plugnmeet"
+    password: CHANGE_ME
+  proxy_conf:
+    enabled: false
+    proxy_header: "X-Forwarded-For"
+    trusted_proxy_ips: [ "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128" ]
+  copyright_conf:
+    allow_override: false
+    display: false
+    text: 'Powered by <a href="https://www.plugnmeet.org" target="_blank">plugNmeet</a>'
+  bbb_join_host: "http://localhost:7880"
+  # Download the official plugNmeet client at startup (kept upstream-clean).
+  auto_client_download:
+    enabled: false
+    # Public-facing URL used to build the client config. Must be reachable by
+    # end-user browsers. For staging behind a tunnel/LB use the public domain.
+    server_url: "https://acadynex.vita-m.com/meet"
+    # Pin a real release tag — the literal "latest" tag does not exist on GitHub
+    # and causes a 404 (server crash-loop). v2.5.7 is the current stable release.
+    from_release: "v2.5.7"
+
+room_default_settings:
+  # Duration in minutes. 0 = unlimited.
+  max_duration: 0
+  # ── THIS VALUE IS A CEILING, NOT A DEFAULT ────────────────────────────────
+  # plugNmeet clamps any per-room request that is 0 or larger than this number
+  # DOWN to this number, silently and with no error to the client
+  # (plugNmeet-protocol/utils/create_room.go:166-174). The LMS-side ceiling
+  # (PLUGNMEET_MAX_PARTICIPANTS_CEILING in backend/.env, default 150) must equal
+  # this line or a "big batch" quietly becomes a small room.
+  #
+  # Capacity resolution in the backend is now: per-batch override
+  # (batches.max_students) > per-tenant PLUGNMEET_MAX_PARTICIPANTS > 150,
+  # clamped to the ceiling above. Raising this line does NOT raise real
+  # capacity: nothing on this box has been load-tested, so the measured ceiling
+  # is UNKNOWN. plugNmeet's own sizing says ~300-500 concurrent users in ONE room
+  # on 4 vCPU / 16 GB, and this deployment shares 2 vCPU / 8 GB with the LMS app,
+  # database, nginx and the recorder. Treat 150 as the plan/admission limit only.
+  #
+  # Admission control must ALSO count recording slots: recorder-config.yaml
+  # max_limit is how many classes can be recorded simultaneously on this box, and
+  # plugNmeet v2.4.0 does not refuse a recording when the slot count is exhausted.
+  max_participants: 150
+  max_num_breakout_rooms: 6
+  max_preloaded_wb_file_size: 5mb
+
+log_settings:
+  log_file: "./log/plugNmeet.log"
+  maxsize: 20
+  maxbackups: 4
+  maxage: 2
+  log_level: "info"
+
+livekit_info:
+  host: "https://acadynex.vita-m.com/livekit"
+  api_key: CHANGE_ME
+  secret: CHANGE_ME
+
+livekit_sip_info:
+  enabled: false
+  trunk_name: "pnm-inbound-trunk"
+  phone_numbers: []
+
+redis_info:
+  host: "redis:6379"
+  username: ""
+  password: CHANGE_ME
+  db: 0
+  default_ttl: 24h # default TTL for redis keys (new in server v2.5.2+)
+
+database_info:
+  driver_name: "mysql"
+  host: "mariadb"
+  port: 3306
+  username: "plugnmeet"
+  password: CHANGE_ME
+  db: "plugnmeet"
+  prefix: "pnm_"
+  charset: "utf8mb4"
+  loc: "UTC"
+  conn_max_lifetime: 4m
+  max_open_conns: 10
+
+nats_info:
+  nats_urls:
+    - "nats://nats:4222"
+  # WebSocket URL used by the plugNmeet client (nats server listens on 8222)
+  nats_ws_urls:
+    - "wss://acadynex.vita-m.com/ws"
+  account: "PNM"
+  # NATS credentials (seeds). Regenerate ALL seeds + the public keys in
+  # nats-server.conf together: `nsc` for production, tools/gen-nats-keys.cjs
+  # for local (fixed to emit nats-server-accepted keys, docs/upgrade/04 F24).
+  # A mismatch shows up as "authorization error" at cluster boot.
+  nkey: CHANGE_ME
+  auth_callout_issuer_private: CHANGE_ME
+  auth_callout_xkey_private: CHANGE_ME
+  num_replicas: 1 # Acceptable values: 1, 3, or 5
+  room_stream_name: "pnm-room-stream"
+  default_ttl: 24h # room KV bucket TTL (new in server v2.5.2+)
+  subjects:
+    system_api_worker: "sysApiWorker"
+    system_js_worker: "sysJsWorker"
+    system_core_worker: "sysCoreWorker"
+    system_public: "sysPublic"
+    system_private: "sysPrivate"
+    chat: "chat"
+    whiteboard: "whiteboard"
+    data_channel: "dataChannel"
+  recorder:
+    recorder_channel: "recorderChannel"
+    recorder_info_kv: "pnm-recorderInfo"
+    transcoding_jobs_subject: "pnm-RecorderTranscoderJobs"
+
+upload_file_settings:
+  path: "./upload"
+  max_size: 50
+  max_size_whiteboard_file: 30
+  keep_forever: false
+  allowed_types: ["jpg","png","jpeg","webp","gif","svg","pdf","doc","docx","txt","xls","xlsx","ppt","pptx","csv","zip","mp4","webm","mp3"]
+
+recorder_info:
+  # Must match the shared recording volume mounted at /recordings
+  recording_files_path: "/recordings"
+  token_validity: 30m
+  ping_timeout: 8s
+  enable_del_recording_backup: true
+  del_recording_backup_path: "/recordings/del_backup"
+  del_recording_backup_duration: 72h
+
+# Shared notepad (Etherpad) — disabled to save RAM on the 2-core KVM.
+# shared_notepad:
+#   enabled: false
+#   etherpad_hosts: []
+
+analytics_settings:
+  # Phase 8 #3. Per-session engagement reports (join/leave, talk time, poll
+  # results) are exported at room end and stored as MEETING_ANALYTICS
+  # artifacts, which the LMS lists and downloads. Needs the room created with
+  # `enable_analytics` (backend/src/services/plugnmeetAdapter.js) as well.
+  enabled: true
+
+artifacts_settings:
+  # Where the exported JSON lands. `./artifacts` resolves to the server's
+  # working dir (/app), which docker-compose.yml binds to the named volume
+  # `plugnmeet-artifacts` so a container recreate does not lose the reports.
+  # `trash` is upstream's retention: a deleted artifact is held for
+  # del_artifacts_backup_duration before it is purged for good.
+  storage_path: "./artifacts"
+  token_validity: 10m
+  enable_del_artifacts_backup: true
+  del_artifacts_backup_path: "./artifacts/trash"
+  del_artifacts_backup_duration: 72h
+
+insights:
+  # AI insights (transcription/translation) disabled — not required for v1.
+  enabled: false
+
+# ── TURN (coturn) — the ONLY place this stack needs it configured ─────────────
+# plugNmeet-server v2.4.0 has a native coturn provider: on every join it mints a
+# Time-Based Restricted Key per participant — username "expiry:roomId:userId",
+# credential base64(HMAC-SHA1(shared_secret, username)) — and hands it to the
+# client as TurnCredentials (verified: pkg/turn/coturn/coturn.go:27-56,
+# pkg/models/nats_user_event.go:156-163). coturn verifies it with
+# `use-auth-secret` + the SAME secret (coturn/turnserver.conf).
+#
+# This is why the `turn:` block in livekit.yaml is NOT used: that block starts
+# LiveKit's own embedded TURN server on its own ports and advertises LiveKit's
+# own credentials; enabling both would advertise two competing TURN servers.
+#
+# WHO GENERATES THE SECRET: the operator, out of band — never commit a real one.
+# Both sides must hold the identical value:
+#   - this file:  turn_server.providers.coturn.options.shared_secret
+#   - coturn:     static-auth-secret in coturn/turnserver.conf
+# Generate and apply it with:  ./server-scripts/rotate-plugnmeet-secret.sh --rotate-turn
+# (openssl rand -base64 32; it writes both files and prints the restart steps).
+#
+# STATUS: enabled=false, deliberately. With the placeholder below the credentials
+# plugNmeet mints would be rejected by coturn, so claiming TURN "is configured"
+# would be an illusion. Fill the secret on BOTH sides, then change enabled to true.
+#
+# What stays broken while enabled=false: LiveKit is reached directly over its
+# UDP media ports (41000-41999) or the TCP fallback on 7881. Networks that block
+# or hairpin outbound UDP break in, and that is most Indian mobile access: Jio and
+# Airtel 4G/5G are CGNAT (RFC 6888, no inbound mapping, UDP often shaped/timeouted),
+# so a peer behind the same CGNAT gateway may not be able to hold a relay-less
+# session, and campus/PG/hostel networks that are proxy-only or allow TCP 443 only
+# will fall to LiveKit's TCP fallback (works, but retransmit-heavy and CPU-costly
+# on a 2-core box). Those are exactly the clients TURN exists for.
+turn_server:
+  enabled: false
+  # Do not force TURN for everyone: relayed media costs the host's uplink twice
+  # (in + out) and coturn sits on the same 8 GB / 2-core box.
+  force_turn: false
+  # Relay only when the direct path is bad — this is the CGNAT safety net.
+  fallback_turn: true
+  fallback_timer_duration: "60s"
+  fallback_on_flapping:
+    enabled: true
+    max_poor_conn_count: 3
+    check_duration_in_sec: 120
+  provider: "coturn"
+  providers:
+    coturn:
+      options:
+        # MUST equal `static-auth-secret` in coturn/turnserver.conf. Placeholder —
+        # replace before enabling (rotate-plugnmeet-secret.sh --rotate-turn).
+        shared_secret: CHANGE_ME
+        # Must be reachable by the browser on the host's published coturn port.
+        # `realm` in turnserver.conf is acadynex.vita-m.com — keep them identical.
+        uris:
+          - "turn:acadynex.vita-m.com:3478?transport=udp"
+          - "turn:acadynex.vita-m.com:3478?transport=tcp"
+        # Credential lifetime. plugNmeet defaults to 86400 (24 h) if omitted; a
+        # shorter TTL limits replay abuse but a class longer than the TTL cannot
+        # re-mint mid-session, so keep it >= the longest planned class + slack.
+        ttl: 21600

@@ -1,0 +1,111 @@
+# ============================================================================
+# plugNmeet Recorder Configuration — LOCAL Docker stack
+#
+# Same schema as infrastructure/plugnmeet/recorder-config.yaml (the PRODUCTION
+# file, left untouched). Only the values that must differ on a laptop are
+# changed, so a local recording behaves like the deployed one.
+#
+# ── The one value that differs: plugNmeet_info.join_host ────────────────────
+# The recorder launches a headless Chrome and navigates it to
+# `<join_host><access_token>` (pkg/recorder/recorder.go:89-92). That URL has
+# to be reachable from INSIDE the recorder container, and the production value
+# (https://acadynex.vita-m.com/meet/?access_token=) is not.
+#
+# Locally the classroom is served by the Acadynex nginx on the same compose
+# network, and the recorder's "localhost" is wired to it by the companion
+# service `plugnmeet-recorder-net` (see the root docker-compose.yml), which
+# shares the recorder's network namespace and forwards localhost:8080 to the
+# frontend container. So:
+#
+#   http://localhost:8080/meet/?access_token=
+#
+# The hostname MUST be exactly "localhost" — the plugNmeet client refuses to
+# run over plain http on any other host
+# (client/src/components/app/helper.ts:63-72: "if the protocol is http: and
+# the hostname is not localhost, show the SSL-required error and stop"). With
+# a container name such as "http://frontend/meet/..." the recorder's Chrome
+# therefore showed the SSL error instead of the join screen, the join button
+# never appeared, and every recording failed with "websocket url timeout
+# reached" (pkg/recorder/chrome.go:125).
+#
+# The client's API base is relative (`serverUrl: '/meet'` in
+# client/local/config.js), so the page's own origin — http://localhost:8080 —
+# is what the client talks to, and the LiveKit and NATS addresses it is given
+# (both "localhost:PORT") resolve through the same helper.
+# ============================================================================
+
+recorder:
+  # Unique recorder node id (must contain only valid chars: a-z A-Z 0-9 - _)
+  id: "acadynex_recorder_01"
+  # "both" = recorder + transcoder on this instance
+  mode: "both"
+  # Two concurrent 720p recordings max. Advisory only — plugNmeet does not
+  # reject a third slot (see the production file's header note); the LMS counts
+  # the slots itself (backend/src/services/mediaAdmission.js).
+  max_limit: 2
+  debug: false
+  # Post-process the raw recording into a clean final MP4.
+  post_mp4_convert: true
+  # Delay transcoding jobs when CPU is busy (threshold at 60.0% to prioritize live sessions)
+  transcoding_cpu_limit_both_mode: 60.0
+  # 720p output
+  width: 1280
+  height: 720
+  xvfb_dpi: 96
+  # Temporary local dir for raw recordings
+  # temporary_dir: "/tmp/recordings"
+  copy_to_path:
+    # MUST be accessible by plugnmeet-server. In the local stack both mount
+    # the SAME named volume (class-recordings) at /recordings, so the recorder
+    # writes the file the backend then serves.
+    main_path: "/recordings"
+    sub_path: "node_01"
+
+log_settings:
+  log_file: "./logs/recorder.log"
+  maxsize: 20
+  maxbackups: 4
+  maxage: 2
+  log_level: "info"
+
+# Offsite recording backup (Phase 8 #4) — see recorder-config.yaml for why
+# this is one-shot and why hook_timeout matters.
+hooks:
+  post_transcoding:
+    hook_timeout: 5m
+    scripts:
+      - script: "/usr/local/bin/upload-to-gcs.sh"
+        is_one_shot: true
+
+# FFmpeg options — 18 FPS lecture-optimized presets for high CPU efficiency.
+ffmpeg_settings:
+  recording:
+    pre_input: "-loglevel error -thread_queue_size 1024 -framerate 18 -draw_mouse 0 -threads 1"
+    post_input: "-c:v libx264 -pix_fmt yuv420p -bf 0 -x264-params keyint=72:scenecut=0 -preset ultrafast -crf 25 -c:a copy -movflags frag_keyframe+empty_moov+default_base_moof -flush_packets 1 -tune zerolatency -y"
+
+  post_recording:
+    pre_input: "-loglevel error"
+    post_input: "-c:v libx264 -profile:v high -level:v 4.1 -pix_fmt yuv420p -preset medium -crf 23 -movflags faststart -y -c:a aac -b:a 128k -af highpass=f=80,lowpass=f=8000,afftdn"
+
+  rtmp:
+    pre_input: "-loglevel error -thread_queue_size 512 -framerate 18 -draw_mouse 0 -threads 1"
+    post_input: "-c:v libx264 -profile:v baseline -bf 0 -x264-params keyint=60:scenecut=0:nal-hrd=cbr -b:v 1500k -maxrate 1500k -bufsize 1500k -video_size 1280x720 -c:a aac -b:a 96k -ar 44100 -preset ultrafast -tune zerolatency -flush_packets 1 -f flv"
+
+# plugNmeet server connection (server-to-server credentials)
+plugNmeet_info:
+  # In-network address of the plugNmeet server — unchanged from production,
+  # because both containers are on the same compose network.
+  host: "http://plugnmeet-server:7880"
+  api_key: "ACADYNEX_PLUGNMEET_KEY"
+  api_secret: "CHANGE_ME_acadynex_plugnmeet_secret_min_32_chars"
+  # See the header: the address the recorder's headless Chrome opens.
+  join_host: "http://localhost:8080/meet/?access_token="
+
+nats_info:
+  nats_urls:
+    - "nats://nats:4222"
+  num_replicas: 1
+  recorder:
+    recorder_channel: "recorderChannel"
+    recorder_info_kv: "pnm-recorderInfo"
+    transcoding_jobs_subject: "pnm-RecorderTranscoderJobs"

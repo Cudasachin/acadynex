@@ -1,0 +1,1 @@
+import{D as e}from"./tags.DrTyXsO5.js";function t(e){return ArrayBuffer.isView(e)&&!(e instanceof DataView)}function n(e){return Number.isSafeInteger(e)&&e>=0}function r(e){return e!=null&&typeof e!=`function`&&n(e.length)}function i(e){return t(e)}function a(t){return typeof t==`object`&&!!t&&e(t)===`[object Arguments]`}export{t as i,i as n,r,a as t};

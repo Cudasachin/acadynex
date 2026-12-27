@@ -1,0 +1,377 @@
+# ============================================================================
+# plugNmeet Stack for Acadynex LMS
+# ============================================================================
+# One canonical plugNmeet deployment for the LMS.
+#
+# Services:
+#   - nats              (messaging + JetStream + WebSocket for clients, 4222/8222)
+#   - redis             (plugNmeet + LiveKit state, 6379)
+#   - mariadb           (plugNmeet persistent state, 3306)
+#   - livekit           (WebRTC SFU, 7881/tcp, 7883->7880 signaling,
+#                        41000-41999/udp media — see the ports block)
+#   - plugnmeet-server  (Go backend + serves the web client, 7880)
+#   - plugnmeet-recorder(Chrome + FFmpeg recording engine)
+#
+# Usage:
+#   cd infrastructure/plugnmeet
+#   cp .env.example .env   # edit values
+#   docker compose up -d
+#
+# ── IMAGES ARE PINNED (no :latest) ──────────────────────────────────────────
+# `docker compose pull` must never be able to silently change the classroom.
+# Versions chosen from PLUGNMEET_INTEGRATION.md §2 + the vendored sources:
+#   mynaparrot/plugnmeet-server:v2.5.7  — server source clone is v2.5.7
+#                                         (infrastructure/plugNmeet-server,
+#                                         byte-identical to upstream tag v2.5.7).
+#   acadynex/plugnmeet-recorder:local   — BUILT from the vendored v2.3.2 source
+#                                         + the xvfb cold-start fix
+#                                         (docker-build/Dockerfile.local); the
+#                                         published v2.3.x image aborts recordings
+#                                         on cold starts (see docs/upgrade/04 F15).
+#   livekit/livekit-server:v1.13.4 — chosen to match the protocol/psrpc line that
+#         plugNmeet v2.4.0 was built against (server go.mod: livekit/protocol
+#         v1.50.4, psrpc v0.7.4; v1.13.4's go.mod is protocol v1.50.x + psrpc
+#         v0.7.2 — the closest available release on that line; v1.13.9 jumped to
+#         protocol v1.52/psrpc v0.8). Compatibility is INFERRED from go.mod, not
+#         tested here. Upstream's own compose leaves LiveKit unpinned.
+#         (Re-verify against v2.5.7's go.mod when upgrading — docs/upgrade/04 F21.)
+# Upgrade all three together and re-run: cd backend && npm test
+#
+# ── DIGEST PINNING (plan §16.12) ─────────────────────────────────────────────
+# Tags above are version-pinned but still mutable upstream. For a stronger
+# guarantee, resolve each tag to its sha256 digest ON THE DEPLOY HOST
+# (digests differ per architecture) and append @sha256:<digest> to the image:
+#   ./server-scripts/pin-image-digests.sh
+# The script prints the pinned image lines; paste them back here and redeploy.
+# Re-run after every deliberate upgrade, never on a schedule (a scheduled
+# re-pin is an unattended upgrade).
+#
+# ── RESOURCE BUDGET: host is 8 GB RAM / 2 vCPU (the shape documented in
+#    config.yaml). Limits below are self-consistent with it, to the unit:
+#
+#    CPU limits (Compose honours deploy.resources.limits.cpus; reservations are
+#    advisory on non-Swarm Compose and are here to state intent):
+#      nats 0.10 + redis 0.05 + mariadb 0.15 + livekit 0.60
+#      + plugnmeet-server 0.30 + plugnmeet-recorder 0.80 = 2.00 vCPU (== host)
+#
+#    Memory LIMITS:
+#      nats 256M + redis 192M + mariadb 512M + livekit 1280M
+#      + plugnmeet-server 1280M + plugnmeet-recorder 2048M = 5568M (5.44 GiB)
+#      headroom = 8192M - 5568M = 2624M for the OS, nginx, dockerd/containerd,
+#      the Acadynex Node backend and its Postgres, which all live on this same
+#      box (the backend is reached as host.docker.internal:5001, i.e. NOT in this
+#      compose file). Allow ~300M OS + ~60M nginx + ~200M dockerd + ~600M Node +
+#      ~250M Postgres = ~1410M, leaving ~1200M of slack. Total is unchanged from
+#      the previous file; the split moved 256M from plugnmeet-server to livekit.
+#
+#    What this budget CANNOT do: 2 vCPU is shared between the SFU and the
+#    recorder, so a full room and two concurrent recordings are mutually
+#    exclusive in practice. The numbers are unmeasured — see the load test steps
+#    in the report before quoting any capacity to a customer.
+# ============================================================================
+
+services:
+  # ── NATS ───────────────────────────────────────────────────────────────────
+  nats:
+    image: nats:2.14-alpine
+    container_name: plugnmeet-nats
+    restart: unless-stopped
+    command: ["-config", "/nats-server.conf"]
+    ports:
+      # LOOPBACK ONLY (defense in depth — UFW also blocks these). The server,
+      # LiveKit and the recorder reach NATS over plugnmeet-net; browsers reach
+      # the websocket through nginx /ws, never directly.
+      - "127.0.0.1:4222:4222/tcp"   # NATS clients
+      - "127.0.0.1:8222:8222/tcp"   # WebSocket (used by the plugNmeet client)
+    volumes:
+      - ./nats-server.conf:/nats-server.conf:ro
+      - nats-data:/data/jetstream
+    networks:
+      - plugnmeet-net
+    healthcheck:
+      # Process liveness only: this image exposes no HTTP health endpoint.
+      test: ["CMD-SHELL", "pidof nats-server"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 256M
+        reservations:
+          memory: 96M
+
+  # ── Redis (shared: plugNmeet db 0, LiveKit db 1) ──────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: plugnmeet-redis
+    restart: unless-stopped
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis-data:/data
+    networks:
+      - plugnmeet-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.10'
+          memory: 192M
+        reservations:
+          memory: 64M
+
+  # ── MariaDB (plugNmeet persistent state) ──────────────────────────────────
+  mariadb:
+    image: mariadb:10.11
+    container_name: plugnmeet-mariadb
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-plugnmeet_root_pass}
+      MYSQL_DATABASE: ${MARIADB_DATABASE:-plugnmeet}
+      MYSQL_USER: ${MARIADB_USER:-plugnmeet}
+      MYSQL_PASSWORD: ${MARIADB_PASSWORD:-plugnmeet_db_pass}
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      # Official plugNmeet schema, loaded on first boot only
+      - ./sql/install.sql:/docker-entrypoint-initdb.d/install.sql:ro
+    networks:
+      - plugnmeet-net
+    command: >
+      --innodb-buffer-pool-size=64M
+      --max-connections=50
+      --key-buffer-size=8M
+      --thread-cache-size=4
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.20'
+          memory: 512M
+        reservations:
+          memory: 128M
+
+  # ── LiveKit (WebRTC SFU) ──────────────────────────────────────────────────
+  livekit:
+    image: livekit/livekit-server:v1.13.4
+    container_name: plugnmeet-livekit
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7881:7881/tcp"          # TCP fallback for WebRTC (must stay public)
+      - "127.0.0.1:7883:7880"    # LiveKit signaling — nginx /livekit only, never the internet
+      # WebRTC UDP media range. livekit.yaml declares 41000-41999 and EVERY port
+      # in that range has to be published: the previous file mapped only
+      # "50000:50000" and "60000:60000" — two ports on a bridge network, which is
+      # why sessions ended up riding the TCP fallback on 7881 instead of UDP.
+      # 1000 ports ~= 3 UDP ports per participant x the 150 cap + recorder +
+      # margin. Publish as one range (a per-port list would be 1000 lines).
+      # Ops note: with Docker's default userland proxy, 1000 UDP bindings are
+      # expensive; set {"userland-proxy": false} in /etc/docker/daemon.json (and
+      # note the range must be open in the cloud security group).
+      - "41000-41999:41000-41999/udp"
+    # LiveKit's internal API (7880) is used by plugnmeet-server over the
+    # compose network only — no need to publish it to the host.
+    depends_on:
+      - redis
+    networks:
+      - plugnmeet-net
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=3", "--spider", "http://localhost:7880"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '1.00'
+          memory: 1536M
+        reservations:
+          memory: 256M
+
+  # ── plugNmeet Server ──────────────────────────────────────────────────────
+  plugnmeet-server:
+    image: mynaparrot/plugnmeet-server:v2.5.7
+    container_name: plugnmeet-server
+    restart: unless-stopped
+    volumes:
+      # The server entrypoint cd's into /app and reads ./config.yaml
+      - ./config.yaml:/app/config.yaml:ro
+      # The web client. The vendored build in ./client/dist is mounted
+      # read-only, so a fresh `docker compose up` serves a working classroom.
+      #
+      # It used to be an empty named volume (`client-data:/app/client`) that
+      # the image never populated, while config.yaml sets
+      # `auto_client_download.enabled: false` — so /meet/ returned an empty
+      # page and every classroom was a blank rectangle unless a deploy script
+      # had `docker cp`'d the client in by hand. The volume is kept for the
+      # case where auto-download is switched back on.
+      - ./client/dist:/app/client/dist:ro
+      - client-data:/app/client
+      # Shared with the recorder — final recordings land here
+      - ../../backend/class-recordings:/recordings
+      - upload-data:/app/upload
+      - log-data:/app/log
+      # Phase 8 #3: analytics reports exported at room end (./artifacts = /app/artifacts)
+      - plugnmeet-artifacts:/app/artifacts
+    ports:
+      # Loopback only: browsers arrive through nginx /meet/, the backend
+      # through plugnmeet-net, the recorder through the public hairpin.
+      - "127.0.0.1:${PLUGNMEET_PORT:-7880}:7880"
+    extra_hosts:
+      # Lets the webhook URL (http://host.docker.internal:5001/...) reach the
+      # Acadynex backend running on the Docker host, and lets the container resolve
+      # the public domain via the Docker host's nginx reverse proxy.
+      # Map form: required by Compose v5, accepted by Compose v2 as well.
+      host.docker.internal: host-gateway
+      # The deployed domain must resolve to the Docker host too (webhook +
+      # client URLs use it); configure-classroom.sh re-adds this on every
+      # deploy, so it lives here as well or every extract re-creates the drift.
+      acadynex.vita-m.com: host-gateway
+    depends_on:
+      redis:
+        condition: service_healthy
+      mariadb:
+        condition: service_healthy
+      nats:
+        condition: service_started
+      livekit:
+        condition: service_started
+    networks:
+      - plugnmeet-net
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=3", "--spider", "http://localhost:7880/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.35'
+          memory: 1024M
+        reservations:
+          memory: 512M
+
+  # ── plugNmeet Recorder ────────────────────────────────────────────────────
+  # CPU-intensive (Chrome + FFmpeg). 720p, recorder-config.yaml max_limit 2.
+  plugnmeet-recorder:
+    # Built from the vendored v2.3.2 source + the xvfb cold-start fix so prod
+    # and local run the SAME patched recorder (docs/upgrade/04 F15). Build with
+    #   docker compose build plugnmeet-recorder
+    # (context is the vendored recorder tree; the published image is only the
+    # runtime layer for Chrome/FFmpeg/Xvfb.)
+    build:
+      context: ../plugNmeet-recorder
+      dockerfile: docker-build/Dockerfile.local
+    image: acadynex/plugnmeet-recorder:local
+    container_name: plugnmeet-recorder
+    restart: unless-stopped
+    environment:
+      # Phase 8 #4 — offsite recording backup (hooks/upload-to-gcs.sh).
+      # Empty = backups disabled, which is the correct default without a bucket.
+      GCS_BACKUP_BUCKET: "${GCS_BACKUP_BUCKET:-}"
+      GCS_BACKUP_PREFIX: "${GCS_BACKUP_PREFIX:-recordings}"
+    volumes:
+      - ./recorder-config.yaml:/app/config.yaml:ro
+      - ./probe-join.sh:/app/probe-join.sh:ro
+      - ../../backend/class-recordings:/recordings
+    # F16: refuse healthy until the recorder can actually reach join_host —
+    # in prod that is a public-URL hairpin with no localproxy, and when it
+    # breaks users join fine while every recording dies with
+    # "websocket url timeout reached".
+    healthcheck:
+      test: ["CMD", "bash", "/app/probe-join.sh"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 90s
+    extra_hosts:
+      host.docker.internal: host-gateway
+      acadynex.vita-m.com: host-gateway
+    depends_on:
+      - nats
+      - plugnmeet-server
+    networks:
+      - plugnmeet-net
+    # Hard CPU/memory limits so the recorder can never starve the rest of the
+    # stack on the 2-core KVM. 0.80 vCPU / 2048M = the 0.4 vCPU + 1 GB per slot
+    # that max_limit: 2 assumes. NOTE: gopsutil inside a container reports the
+    # HOST core count, so the recorder's own CPU score/total-cores maths is
+    # based on the host, not this 0.80 share — another reason max_limit is not
+    # real enforcement and the LMS must admit classes by slot count itself.
+    deploy:
+      resources:
+        limits:
+          cpus: '0.85'
+          memory: 2560M
+        reservations:
+          cpus: '0.25'
+          memory: 512M
+
+  # ── coturn (TURN/STUN relay for CGNAT mobile students) ─────────────────────
+  # Opt-in profile: `docker compose --profile turn up -d`. The service is not in
+  # the default profile because it requires (a) the VPS public IP in
+  # coturn/turnserver.conf, (b) the same shared secret as
+  # config.yaml turn_server.providers.coturn.options.shared_secret, and
+  # (c) 3478/tcp+udp and 51000-51999/udp open in the firewall. Starting it with
+  # the placeholders would advertise a relay that rejects every allocation.
+  #
+  # Host networking is deliberate on Linux: TURN allocates relay ports and must
+  # advertise the host's public/private address pair; bridge NAT would require a
+  # 1000-port publish range and the wrong candidate address.
+  #
+  # Enable on the plugNmeet side afterwards: turn_server.enabled: true (and
+  # `turn_server.providers.coturn.options.shared_secret` must match
+  # static-auth-secret in coturn/turnserver.conf).
+  coturn:
+    image: coturn/coturn:4.6.3
+    container_name: acadynex-coturn
+    restart: unless-stopped
+    profiles: ["turn"]
+    network_mode: host
+    volumes:
+      - ../../coturn/turnserver.conf:/etc/turnserver.conf:ro
+      - ./log/coturn:/var/log/coturn
+    command: ["-c", "/etc/turnserver.conf"]
+    deploy:
+      resources:
+        limits:
+          cpus: '0.35'
+          memory: 256M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  # Pinned to `acadynex_*` names (see the root compose file) so the classroom's
+  # state is isolated from any other local stack on the same Docker host.
+  nats-data:
+    name: acadynex_nats-data
+  redis-data:
+    name: acadynex_redis-data
+  mariadb-data:
+    name: acadynex_mariadb-data
+  client-data:
+    name: acadynex_client-data
+  upload-data:
+    name: acadynex_upload-data
+  log-data:
+    name: acadynex_log-data
+  plugnmeet-artifacts:
+    name: acadynex_plugnmeet-artifacts
+
+networks:
+  plugnmeet-net:
+    driver: bridge

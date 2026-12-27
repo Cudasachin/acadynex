@@ -1,0 +1,10 @@
+log
+*.log
+.DS_Store
+
+.idea
+build/
+tmp/
+node_modules/
+/js/src/gen/*
+/js/dist

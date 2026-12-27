@@ -1,0 +1,327 @@
+syntax = "proto3";
+package plugnmeet;
+
+option go_package = "github.com/mynaparrot/plugnmeet-protocol/plugnmeet";
+option php_namespace = "Mynaparrot\\PlugnmeetProto";
+
+import "plugnmeet_gen_token.proto";
+import "buf/validate/validate.proto";
+import "plugnmeet_ingress.proto";
+import "plugnmeet_auth_room.proto";
+import "plugnmeet_common_api.proto";
+import "plugnmeet_recording.proto";
+
+message CreateRoomReq {
+  string room_id = 1 [(buf.validate.field).cel = {
+    id: "room_id_format",
+    message: "room_id should only contain ASCII letters (a-z A-Z), digits (0-9) or -_",
+    expression: "this.matches('^[a-zA-Z0-9-_]+$')"
+  }];
+  optional uint32 empty_timeout = 2 [(buf.validate.field).uint32.gt = 0];
+  optional uint32 max_participants = 3 [(buf.validate.field).uint32.gt = 0];
+  RoomMetadata metadata = 4 [(buf.validate.field).required = true];
+}
+
+message RoomMetadata {
+  string room_title = 1 [(buf.validate.field).required = true];
+  optional string welcome_message = 2;
+  bool is_recording = 3 [(buf.validate.field).bool.const = false];
+  bool is_active_rtmp = 4 [(buf.validate.field).bool.const = false];
+  string parent_room_id = 5 [(buf.validate.field).cel = {
+    id: "parent_room_id_format",
+    message: "parent_room_id should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+  bool is_breakout_room = 6 [(buf.validate.field).bool.const = false];
+  optional string webhook_url = 7 [(buf.validate.field).string.uri = true];
+  uint64 started_at = 8 [(buf.validate.field).uint64.const = 0];
+  optional string logout_url = 9 [(buf.validate.field).string.uri = true];
+  RoomCreateFeatures room_features = 10 [(buf.validate.field).required = true];
+  LockSettings default_lock_settings = 11;
+  CopyrightConf copyright_conf = 12;
+  // we'll use this as version control
+  optional string metadata_id = 13 [(buf.validate.field).cel = {
+    id: "metadata_id_format",
+    message: "metadata_id should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+  map<string,string> extra_data = 14;
+}
+
+message RoomCreateFeatures {
+  bool allow_webcams = 1;
+  bool mute_on_start = 2;
+  bool allow_screen_share = 3;
+  // deprecated use external_broadcasting_features
+  optional bool allow_rtmp = 4 [deprecated = true];
+  bool allow_view_other_webcams = 5;
+  bool allow_view_other_users_list = 6;
+  bool admin_only_webcams = 7;
+  optional uint64 room_duration = 8;
+  bool enable_analytics = 9;
+  optional bool allow_virtual_bg = 10;
+  optional bool allow_raise_hand = 11;
+  optional bool allow_reactions = 27;
+  optional bool auto_gen_user_id = 12;
+  RecordingFeatures recording_features = 13;
+  ChatFeatures chat_features = 14;
+  SharedNotePadFeatures shared_note_pad_features = 15;
+  WhiteboardFeatures whiteboard_features = 16;
+  ExternalMediaPlayerFeatures external_media_player_features = 17;
+  WaitingRoomFeatures waiting_room_features = 18;
+  BreakoutRoomFeatures breakout_room_features = 19;
+  DisplayExternalLinkFeatures display_external_link_features = 20;
+  IngressFeatures ingress_features = 21;
+  EndToEndEncryptionFeatures end_to_end_encryption_features = 22;
+  PollsFeatures polls_features = 23;
+  InsightsFeatures insights_features = 24;
+  SipDialInFeatures sip_dial_in_features = 25;
+  ExternalBroadcastingFeatures external_broadcasting_features = 26;
+  // next ID: 28
+}
+
+message ChatFeatures {
+  bool is_allow = 1;
+  bool is_allow_file_upload = 2;
+
+  repeated string allowed_file_types = 3;
+  optional uint64 max_file_size = 4;
+}
+
+message SharedNotePadFeatures {
+  bool is_allow = 1;
+
+  bool is_active = 2 [(buf.validate.field).bool.const = false];
+  bool visible = 3 [(buf.validate.field).bool.const = false];
+  string note_pad_id = 4 [(buf.validate.field).cel = {
+    id: "note_pad_id_format",
+    message: "note_pad_id should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+}
+
+message WhiteboardFeatures {
+  bool is_allow = 1;
+
+  bool visible = 2 [(buf.validate.field).bool.const = false];
+  optional string preload_file = 3 [(buf.validate.field).string.uri = true];
+  string whiteboard_file_id = 4 [(buf.validate.field).cel = {
+    id: "whiteboard_file_id_format",
+    message: "whiteboard_file_id should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+  string file_name = 5 [(buf.validate.field).cel = {
+    id: "file_name_format",
+    message: "file_name should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+  string file_path = 6 [(buf.validate.field).cel = {
+    id: "file_path_format",
+    message: "file_path should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+  uint32 total_pages = 7;
+  optional uint64 max_allowed_file_size = 8 [(buf.validate.field).uint64.const = 0];
+}
+
+message ExternalMediaPlayerFeatures {
+  bool is_allow = 1;
+
+  bool is_active = 2 [(buf.validate.field).bool.const = false];
+  optional string shared_by = 3 [(buf.validate.field).cel = {
+    id: "shared_by_format",
+    message: "shared_by should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+  optional string url = 4 [(buf.validate.field).cel = {
+    id: "url_format",
+    message: "url should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+}
+
+message WaitingRoomFeatures {
+  bool   is_active = 1;
+  string waiting_room_msg = 2;
+}
+
+message PreassignedBreakoutRoom {
+  string title = 1 [(buf.validate.field).string.min_len = 1];
+  repeated string user_ids = 2;
+
+  // internal usage field
+  string room_id = 3 [(buf.validate.field).cel = {
+    id: "preassigned_room_id_format",
+    message: "room_id should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+}
+
+message BreakoutRoomFeatures {
+  option (buf.validate.message).cel = {
+    id: "breakout_preassigned_requires_is_allow",
+    expression: "this.preassigned_rooms.size() == 0 || this.is_allow",
+    message: "preassigned_rooms requires breakout_room_features.is_allow = true",
+  };
+
+  bool is_allow = 1;
+  // internal usage field
+  bool is_active = 2 [(buf.validate.field).bool.const = false];
+  uint32 allowed_number_rooms = 3;
+  bool allow_return_to_main_room = 4;
+  bool allow_self_select = 5;
+  repeated PreassignedBreakoutRoom preassigned_rooms = 6;
+}
+
+message DisplayExternalLinkFeatures {
+  bool is_allow = 1;
+  bool is_active = 2 [(buf.validate.field).bool.const = false];
+  optional string link = 3;
+  optional string shared_by = 4;
+}
+
+message ExternalBroadcastingFeatures {
+  bool is_allow = 1;
+  bool is_allow_rtmp = 2;
+  optional RecorderBotOptions recorder_bot_options = 3;
+}
+
+message RecordingFeatures {
+  bool is_allow = 1;
+  bool is_allow_cloud = 2;
+  bool enable_auto_cloud_recording = 3;
+  bool is_allow_local = 4;
+  bool only_record_admin_webcams = 5;
+  optional RecorderBotOptions recorder_bot_options = 6;
+}
+
+message IngressFeatures {
+  bool is_allow = 1;
+  IngressInput input_type = 2;
+  string url = 3 [(buf.validate.field).cel = {
+    id: "url_format",
+    message: "url should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+  string stream_key = 4 [(buf.validate.field).cel = {
+    id: "stream_key_format",
+    message: "stream_key should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+}
+
+message EndToEndEncryptionFeatures {
+  bool is_enabled = 1;
+  bool included_chat_messages = 2;
+  bool included_whiteboard = 3;
+  optional string encryption_key = 4;
+  bool enabled_self_insert_encryption_key = 5;
+}
+
+message PollsFeatures {
+  bool is_allow = 1;
+  bool is_active = 2 [(buf.validate.field).bool.const = false];
+}
+
+message SipDialInFeatures {
+  bool is_allow = 1;
+  // If true, the system will immediately prepare the room for SIP dial-in
+  // by creating a dispatch rule and assigning a PIN upon creation.
+  // If false, this must be done later via a separate API call.
+  bool enable_dial_in_on_create = 2;
+  bool hide_phone_number = 3;
+
+  // all internal usage fields
+  bool is_active = 4 [(buf.validate.field).bool.const = false];
+  repeated string phone_numbers = 5 [(buf.validate.field).repeated.max_items = 0];
+  optional string pin = 6 [(buf.validate.field).cel = {
+    id: "pin_format",
+    message: "pin should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+  optional string dispatch_rule_id = 7 [(buf.validate.field).cel = {
+    id: "dispatch_rule_id_format",
+    message: "dispatch_rule_id should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+}
+
+message InsightsFeatures {
+  bool is_allow = 1; // Allow/disallow all insights features for this room
+  optional InsightsTranscriptionFeatures transcription_features = 2;
+  optional InsightsChatTranslationFeatures chat_translation_features = 3;
+  optional InsightsAIFeatures ai_features = 4;
+}
+
+message InsightsTranscriptionFeatures {
+  bool is_allow = 1;
+  bool is_allow_translation = 2;
+  bool is_allow_speech_synthesis = 3;
+
+  // all internal usage fields
+  bool is_enabled = 4 [(buf.validate.field).bool.const = false];
+  repeated string allowed_spoken_langs = 5 [(buf.validate.field).repeated.max_items = 0];
+  repeated string allowed_speech_users = 6 [(buf.validate.field).repeated.max_items = 0];
+
+  bool is_enabled_translation = 7 [(buf.validate.field).bool.const = false];
+  int32 max_selected_trans_langs = 8 [(buf.validate.field).int32.const = 0];
+  repeated string allowed_trans_langs = 9 [(buf.validate.field).repeated.max_items = 0];
+  optional string default_subtitle_lang = 10 [(buf.validate.field).cel = {
+    id: "default_subtitle_lang_format",
+    message: "default_subtitle_lang should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+  bool is_enabled_speech_synthesis = 11 [(buf.validate.field).bool.const = false];
+}
+
+message InsightsChatTranslationFeatures {
+  bool is_allow = 1;
+
+  // all internal usage fields
+  bool is_enabled = 2 [(buf.validate.field).bool.const = false];
+  repeated string allowed_trans_langs = 3 [(buf.validate.field).repeated.max_items = 0];
+  int32 max_selected_trans_langs = 4 [(buf.validate.field).int32.const = 0];
+  optional string default_lang = 5 [(buf.validate.field).cel = {
+    id: "default_lang_format",
+    message: "default_lang should not contain any value",
+    expression: "this.matches('^$')"
+  }];
+}
+
+message InsightsAIFeatures {
+  bool is_allow = 1;
+  optional InsightsAITextChatFeatures ai_text_chat_features = 2;
+  optional InsightsAIMeetingSummarizationFeatures meeting_summarization_features = 3;
+}
+
+message InsightsAITextChatFeatures {
+  bool is_allow = 1;
+
+  // all internal usage fields
+  bool is_enabled = 2 [(buf.validate.field).bool.const = false];
+  bool is_allowed_everyone = 3 [(buf.validate.field).bool.const = false];
+  repeated string allowed_user_ids = 4 [(buf.validate.field).repeated.max_items = 0];
+  bool is_notepad_ai_disabled = 5 [(buf.validate.field).bool.const = false];
+  bool is_whiteboard_ai_disabled = 6 [(buf.validate.field).bool.const = false];
+  bool is_poll_ai_disabled = 7 [(buf.validate.field).bool.const = false];
+}
+
+message InsightsAIMeetingSummarizationFeatures {
+  bool is_allow = 1;
+  string summarization_prompt = 2;
+
+  // all internal usage fields
+  bool is_enabled = 3 [(buf.validate.field).bool.const = false];
+}
+
+message CopyrightConf {
+  bool display = 1;
+  string text = 3;
+}
+
+message CreateRoomRes {
+  bool status = 1;
+  string msg = 2;
+  StatusCode status_code = 3;
+  ActiveRoomInfo room_info = 4;
+}

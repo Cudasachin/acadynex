@@ -1,0 +1,125 @@
+# ============================================================================
+# plugNmeet Recorder Configuration for Acadynex LMS
+# ============================================================================
+# Based on the official plugNmeet-recorder config_sample.yaml (vendored copy is
+# v2.3.0, CHANGELOG.md:3 — the image tag in docker-compose.yml is pinned to match).
+#
+# Tuned for an 8 GB / 2-core KVM:
+#   - 1280x720 output (720p)
+#   - max_limit 2 (was 1 — see the capacity notes below; still unmeasured)
+#   - post_mp4_convert ON (runs after the meeting, produces a clean final MP4)
+#
+# ── max_limit: what it does and what it does NOT do ─────────────────────────
+# A recording slot is the scarcest resource in this stack and admission control
+# has to guard it. Verified in the vendored sources:
+#   - The recorder only ADVERTISES `max_limit` and its live `current_progress`
+#     into the NATS KV (plugNmeet-recorder pkg/services/nats/recorder.go:55,
+#     pkg/controllers/recorder.go:166). It never refuses incoming work.
+#   - plugNmeet-server scores recorders by that ratio but SELECTS one anyway
+#     (pkg/models/recording_dispatch.go:197-252) — there is no
+#     "current_progress >= max_limit -> reject" branch. With a single recorder
+#     node, `notifications.no-recorder-available` fires only when the recorder is
+#     offline, not when it is full.
+# So max_limit is an input to a scoring heuristic, not enforcement. Going above
+# it means Chrome + FFmpeg oversubscribe the container's CPU share and recordings
+# drop frames / the live class stutters — the LMS must count slots itself before
+# starting a class (or set PLUGNMEET_AUTO_RECORD=false on the overflow classes).
+#
+# ── The arithmetic behind 2 ─────────────────────────────────────────────────
+# docker-compose.yml gives this container limits: cpus 0.8, memory 2G on a host
+# with 2 vCPU / 8 GB total. Each slot = one hidden Chrome page (xvfb) + one
+# ffmpeg (preset ultrafast, -threads 1, 1280x720@18fps):
+#   0.8 vCPU / 2 slots = 0.4 vCPU per recording
+#   2048 MB / 2 slots  = 1024 MB per recording
+# Upstream's sample ships max_limit 10 and their docs say "avoid more than 10
+# concurrent recordings on one server, use multiple servers beyond that" — that is
+# sized for a dedicated multi-core machine, not this one. 2 is the largest number
+# this container's CPU share can plausibly hold; it is still NOT measured. If
+# slots 1-2 degrade the live room, drop back to 1; for 3+ concurrent recordings
+# the recorder needs its own node (see report).
+# ============================================================================
+
+recorder:
+  # Unique recorder node id (must contain only valid chars: a-z A-Z 0-9 - _)
+  id: "acadynex_recorder_01"
+  # "both" = recorder + transcoder on this instance
+  mode: "both"
+  # Two concurrent 720p recordings max on this container's 0.8 vCPU / 2 GB share.
+  # Advisory only — see the header: nothing in plugNmeet rejects slot 3, so the
+  # LMS has to treat this number as the admission limit for recorded classes.
+  max_limit: 2
+  debug: false
+  # Post-process the raw recording into a clean final MP4 (uses CPU AFTER the
+  # meeting ends, so it does not compete with the live session). NOTE: with 2
+  # slots the transcode of class A can still land while class B is live — the
+  # CPU guard below is what protects the live session.
+  post_mp4_convert: true
+  # Delay transcoding jobs when CPU is busy (threshold at 60.0% to prioritize live sessions)
+  transcoding_cpu_limit_both_mode: 60.0
+  # 720p output
+  width: 1280
+  height: 720
+  xvfb_dpi: 96
+  # Temporary local dir for raw recordings (recommended to avoid I/O errors)
+  # temporary_dir: "/tmp/recordings"
+  copy_to_path:
+    # MUST be accessible by plugNmeet-server. Both mount the SAME host folder
+    # (backend/class-recordings) at /recordings — a bind mount, not a volume.
+    main_path: "/recordings"
+    sub_path: "node_01"
+
+log_settings:
+  log_file: "./logs/recorder.log"
+  maxsize: 20
+  maxbackups: 4
+  maxage: 2
+  log_level: "info"
+
+# ── Offsite recording backup (Phase 8 #4) ────────────────────────────────────
+# Copies every finished recording into GCS so a class survives losing the GCP
+# disk (hooks/upload-to-gcs.sh, installed in the recorder image). One-shot per
+# recording rather than long-lived: a fresh process per event cannot die and
+# leave every later upload silently unhooked, and there are a handful of
+# recordings a day, not thousands.
+#
+# hook_timeout bounds a hung bucket. It matters because the recorder runs this
+# BEFORE it notifies plugNmeet (transcoder_service.go), so the timeout is the
+# worst case for the recording showing up as "Ready" in the LMS. A failed hook
+# is logged and the notify still happens — the local file is always the copy
+# the LMS serves.
+hooks:
+  post_transcoding:
+    hook_timeout: 5m
+    scripts:
+      - script: "/usr/local/bin/upload-to-gcs.sh"
+        is_one_shot: true
+
+# FFmpeg options — 18 FPS lecture-optimized presets for high CPU efficiency.
+ffmpeg_settings:
+  recording:
+    pre_input: "-loglevel error -thread_queue_size 1024 -framerate 18 -draw_mouse 0 -threads 1"
+    post_input: "-c:v libx264 -pix_fmt yuv420p -bf 0 -x264-params keyint=72:scenecut=0 -preset ultrafast -crf 25 -c:a copy -movflags frag_keyframe+empty_moov+default_base_moof -flush_packets 1 -tune zerolatency -y"
+
+  post_recording:
+    pre_input: "-loglevel error"
+    post_input: "-c:v libx264 -profile:v high -level:v 4.1 -pix_fmt yuv420p -preset medium -crf 23 -movflags faststart -y -c:a aac -b:a 128k -af highpass=f=80,lowpass=f=8000,afftdn"
+
+  rtmp:
+    pre_input: "-loglevel error -thread_queue_size 512 -framerate 18 -draw_mouse 0 -threads 1"
+    post_input: "-c:v libx264 -profile:v baseline -pix_fmt yuv420p -bf 0 -x264-params keyint=60:scenecut=0:nal-hrd=cbr -b:v 1500k -maxrate 1500k -bufsize 1500k -video_size 1280x720 -c:a aac -b:a 96k -ar 44100 -preset ultrafast -tune zerolatency -flush_packets 1 -f flv"
+
+# plugNmeet server connection (server-to-server credentials)
+plugNmeet_info:
+  host: "http://plugnmeet-server:7880"
+  api_key: CHANGE_ME
+  api_secret: CHANGE_ME
+  join_host: "https://acadynex.vita-m.com/meet/?access_token="
+
+nats_info:
+  nats_urls:
+    - "nats://nats:4222"
+  num_replicas: 1
+  recorder:
+    recorder_channel: "recorderChannel"
+    recorder_info_kv: "pnm-recorderInfo"
+    transcoding_jobs_subject: "pnm-RecorderTranscoderJobs"

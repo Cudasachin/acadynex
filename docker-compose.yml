@@ -1,0 +1,506 @@
+# ============================================================================
+# Acadynex — complete local stack
+#
+#   docker compose up -d --build          → everything: LMS + classroom
+#   docker compose up -d --build postgres backend frontend
+#                                          → LMS only (explicit service list)
+#
+# There is NO `classroom` profile: the classroom services arrive through
+# `include:` below and always start with the project (docs/upgrade/04 F17).
+# Name the LMS services explicitly when you want the fast path.
+#
+# Everything runs on ONE origin: http://localhost:8080. nginx serves the SPA
+# and proxies /api, /socket.io, /uploads, /class-recordings, and — with the
+# classroom stack up — /meet, /ws and /livekit. Same-origin matters: the
+# classroom is framed in an iframe and the CSP allows only 'self' for
+# frame-src, so a classroom on a second origin renders as a blank rectangle.
+#
+# ── WHY THE LMS IS STARTED BY NAME ───────────────────────────────────────────
+# The plugNmeet stack (nats + redis + mariadb + livekit + server + recorder)
+# is sized for a 2 vCPU / 8 GB production box and its own compose file budgets
+# ~5.4 GiB of container limits. It always comes up with the project (see the
+# include below), so bring the LMS up on a laptop by naming only
+# `postgres backend frontend` — a missing classroom never blocks the app, and
+# `docker compose config` still validates the whole file either way.
+#
+# ── SECRETS ──────────────────────────────────────────────────────────────────
+# The values below are LOCAL-ONLY defaults. Copy `.env.example` to `.env` and
+# replace every CHANGE_ME value before using this stack for anything that is
+# not a personal dev machine. `docker compose config` prints the resolved
+# values, so check it after editing.
+# ── CPU BUDGET (live shape: 4 vCPU — sums must stay under it) ─────────────────
+# classroom 2.00 (see infrastructure/plugnmeet/docker-compose.yml) + LMS:
+# backend 1.00 + postgres 0.50 + frontend 0.20 + redis-lms 0.10 = 1.80.
+# Total 3.80 of 4.00. Memory: classroom 5.44 GiB + LMS ~2.1 GiB of 16 GiB.
+# ============================================================================
+
+name: acadynex
+
+include:
+  # The classroom stack is the one already used in production
+  # (infrastructure/plugnmeet/docker-compose.yml). It is INCLUDED rather than
+  # copied so the local run and the deployed run can never drift apart.
+  #
+  # Compose `include` merges the included services into this project, and a
+  # service redefined below overrides the included definition key by key.
+  # The overrides further down:
+  #   * put plugnmeet-server on the app network, so it can call the backend at
+  #     http://backend:5001 without going through host.docker.internal;
+  #   * swap in config.local.yaml, which is the same schema with local URLs;
+  #   * swap in the local client config, whose serverUrl points at this origin.
+  - path: infrastructure/plugnmeet/docker-compose.yml
+
+services:
+  # ── PostgreSQL ─────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: acadynex-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-acadynex}
+      POSTGRES_USER: ${DB_USER:-acadynex}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-CHANGE_ME_local_postgres_password}
+      # Deterministic collation: the schema sorts and compares names, and a
+      # locale-dependent collation changes index order between machines.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      # Published on LOOPBACK ONLY: a GUI client on this machine can attach, but
+      # the database is never reachable from the LAN or the internet. The host
+      # firewall is a second layer, not the first.
+      # The default host port is 54320 because 5432 is taken by other containers
+      # on this machine; change POSTGRES_HOST_PORT if it is also taken.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-54320}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-acadynex} -d ${DB_NAME:-acadynex}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - appnet
+    deploy:
+      resources:
+        limits:
+          cpus: '0.45'
+          memory: 768M
+
+  # ── Backend API ────────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+    image: acadynex/backend:local
+    container_name: acadynex-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis-lms:
+        condition: service_started
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: "5001"
+      TZ: UTC
+
+      # Database — the service name, not localhost: the backend is a
+      # container, and "localhost" would be the backend container itself.
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-acadynex}
+      DB_USER: ${DB_USER:-acadynex}
+      DB_PASSWORD: ${DB_PASSWORD:-CHANGE_ME_local_postgres_password}
+
+      # Auth
+      JWT_SECRET: ${JWT_SECRET:-CHANGE_ME_local_jwt_secret_min_32_chars_please}
+      JWT_EXPIRE: ${JWT_EXPIRE:-7d}
+
+      # Rate limiting (plan §15). The shared Redis counter store; without it
+      # each backend process keeps its own in-memory counters.
+      REDIS_URL: ${REDIS_URL:-redis://redis-lms:6379}
+      # Reverse-proxy hops in front of Node: 1 = nginx only, 2 = Cloudflare in
+      # front of nginx. Must equal the REAL hop count (see configureTrustProxy).
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      # Service-to-service limiter bypass (X-Service-Key). Empty = no bypass.
+      SERVICE_API_KEY: ${SERVICE_API_KEY:-}
+      # Tenant upload bytes per rolling 24h (2 GiB default).
+      UPLOAD_TENANT_DAILY_BYTES: ${UPLOAD_TENANT_DAILY_BYTES:-2147483648}
+      # Socket.IO origin allowlist. Comma-separated additions on top of
+      # FRONTEND_URL. `Origin: null` is rejected unless the Android WebView
+      # deployment opts in. False restores warn-and-allow (triage only).
+      SOCKET_CORS_STRICT: ${SOCKET_CORS_STRICT:-true}
+      SOCKET_ALLOWED_ORIGINS: ${SOCKET_ALLOWED_ORIGINS:-}
+      SOCKET_ALLOW_NULL_ORIGIN: ${SOCKET_ALLOW_NULL_ORIGIN:-false}
+
+      # The single public origin. CORS is checked against this value, so it
+      # MUST equal the URL the browser actually uses.
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:8080}
+      LMS_PUBLIC_URL: ${LMS_PUBLIC_URL:-http://localhost:8080}
+
+      # plugNmeet — the only meeting engine. The SERVER url is the in-network
+      # address; the CLIENT url is the browser-facing one, served through the
+      # same nginx origin as the app.
+      PLUGNMEET_SERVER_URL: ${PLUGNMEET_SERVER_URL:-http://plugnmeet-server:7880}
+      PLUGNMEET_CLIENT_URL: ${PLUGNMEET_CLIENT_URL:-http://localhost:8080/meet/}
+      PLUGNMEET_PUBLIC_URL: ${PLUGNMEET_PUBLIC_URL:-http://localhost:8080}
+      PLUGNMEET_API_KEY: ${PLUGNMEET_API_KEY:-ACADYNEX_PLUGNMEET_KEY}
+      PLUGNMEET_API_SECRET: ${PLUGNMEET_API_SECRET:-CHANGE_ME_acadynex_plugnmeet_secret_min_32_chars}
+      PLUGNMEET_MAX_PARTICIPANTS: ${PLUGNMEET_MAX_PARTICIPANTS:-150}
+      PLUGNMEET_MAX_PARTICIPANTS_CEILING: ${PLUGNMEET_MAX_PARTICIPANTS_CEILING:-150}
+      PLUGNMEET_AUTO_RECORD: ${PLUGNMEET_AUTO_RECORD:-true}
+      PLUGNMEET_RECORDER_SLOTS: ${PLUGNMEET_RECORDER_SLOTS:-2}
+
+      # Media admission control (recorder slots are the scarce resource)
+      MEDIA_ADMISSION_ENABLED: ${MEDIA_ADMISSION_ENABLED:-true}
+      MEDIA_RESERVATION_TTL_SECONDS: ${MEDIA_RESERVATION_TTL_SECONDS:-120}
+      MEDIA_ACTIVE_TTL_SECONDS: ${MEDIA_ACTIVE_TTL_SECONDS:-14400}
+      MEDIA_ALLOW_UNRECORDED: ${MEDIA_ALLOW_UNRECORDED:-true}
+      MEDIA_MAX_NODE_CANDIDATES: ${MEDIA_MAX_NODE_CANDIDATES:-5}
+
+      # Signed file URLs. Without it, /api/files/sign returns 503 and file
+      # reads fall back to ?token=<jwt>.
+      URL_SIGNING_SECRET: ${URL_SIGNING_SECRET:-CHANGE_ME_local_url_signing_secret_min_32_chars}
+
+      # Razorpay. Left empty on purpose: a local stack must not be able to
+      # charge a real card. The payment routes refuse to create an order
+      # without a key, and the manual-payment path is used instead.
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      PAYMENT_CHARGE_RATE: ${PAYMENT_CHARGE_RATE:-2}
+      PAYMENT_GST_PERCENT: ${PAYMENT_GST_PERCENT:-18}
+      PAYMENT_MIN_AMOUNT: ${PAYMENT_MIN_AMOUNT:-1}
+
+      # Outbound email — nothing is required to boot; while SMTP is unset
+      # every mail is queued in email_outbox and logged as pending.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_PORTAL_NAME: ${MAIL_PORTAL_NAME:-Acadynex}
+
+      # AI — fails closed while unset (every AI endpoint answers 503
+      # AI_NOT_CONFIGURED and no request leaves the box).
+      AI_PROVIDER: ${AI_PROVIDER:-openai}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_TRANSCRIPTION_ENABLED: ${AI_TRANSCRIPTION_ENABLED:-true}
+
+      # Roadmap slices — all degrade gracefully while unset.
+      FX_PROVIDER_URL: ${FX_PROVIDER_URL:-}
+      FX_API_KEY: ${FX_API_KEY:-}
+      FX_CACHE_HOURS: ${FX_CACHE_HOURS:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      AZURE_SPEECH_KEY: ${AZURE_SPEECH_KEY:-}
+      AZURE_SPEECH_REGION: ${AZURE_SPEECH_REGION:-}
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-}
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-}
+      WHATSAPP_QR_GATEWAY_URL: ${WHATSAPP_QR_GATEWAY_URL:-}
+      WHATSAPP_QR_API_KEY: ${WHATSAPP_QR_API_KEY:-}
+      S3_STORAGE_ENABLED: ${S3_STORAGE_ENABLED:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_REGION: ${S3_REGION:-}
+      GCS_BACKUP_BUCKET: ${GCS_BACKUP_BUCKET:-}
+      GCS_BACKUP_PREFIX: ${GCS_BACKUP_PREFIX:-}
+      PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-}
+
+      # Trial capacity (protects margin, not a feature flag)
+      MAX_CONCURRENT_DEMO_SESSIONS: ${MAX_CONCURRENT_DEMO_SESSIONS:-4}
+      PASSWORD_RESET_TTL_MINUTES: ${PASSWORD_RESET_TTL_MINUTES:-30}
+      # Enforcing by default (see middleware/security.js). CSP_REPORT_ONLY=true
+      # is a short-lived triage escape hatch; CSP_ENABLED=true forces the header
+      # on outside production, false opts out entirely.
+      CSP_ENABLED: ${CSP_ENABLED:-}
+      CSP_REPORT_ONLY: ${CSP_REPORT_ONLY:-}
+      CSP_REPORT_URI: ${CSP_REPORT_URI:-}
+    ports:
+      # Loopback only: host nginx proxies to 127.0.0.1:5001, and nothing else
+      # may reach the API directly.
+      - "127.0.0.1:${BACKEND_HOST_PORT:-5001}:5001"
+    volumes:
+      # Named volumes: the image creates these paths owned by the `node` user,
+      # and Docker seeds a fresh named volume from the image directory, so the
+      # ownership carries over.
+      - uploads:/app/uploads
+      - class-recordings:/app/class-recordings
+      - chat-data:/app/chat_data
+      # H5P runtime libraries + synced content + learner state. Without this
+      # mount every deploy would wipe the installed content types and resume
+      # data back to an empty runtime.
+      - h5p-data:/app/h5p-data
+    healthcheck:
+      # The backend's own Dockerfile declares the same check; declaring it here
+      # as well keeps `docker compose ps` honest about the DB-backed state.
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:5001/api/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+    networks:
+      - appnet
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 1024M
+
+  # ── Redis (LMS rate-limit counters) ──────────────────────────────────────────
+  # Ephemeral by design: a restart resets every limiter window, which fails open
+  # for exactly one window. No published ports — backend only, over appnet.
+  redis-lms:
+    image: redis:7-alpine
+    container_name: acadynex-redis-lms
+    restart: unless-stopped
+    command: redis-server --maxmemory 64mb --maxmemory-policy allkeys-lru --save "" --appendonly no
+    networks:
+      - appnet
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.05'
+          memory: 96M
+
+  # ── Frontend (nginx + built SPA) ───────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: production
+      args:
+        # Relative API base: the SPA is served from the same origin as the
+        # API, so one build works on any hostname.
+        VITE_API_URL: /api
+        # Deliberately empty — a local build must not carry the live-mode
+        # Razorpay publishable key.
+        VITE_RAZORPAY_KEY_ID: ${VITE_RAZORPAY_KEY_ID:-}
+    image: acadynex/frontend:local
+    container_name: acadynex-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # Loopback only: local browser on this machine. Production traffic enters
+      # through host nginx, never through this port directly.
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-8080}:80"
+    networks:
+      - appnet
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 256M
+
+  # ── Test runner ────────────────────────────────────────────────────────────
+  # Runs the backend suite against the SAME dependency tree the application
+  # ships with. Not started by `up`; use:
+  #   docker compose run --rm backend-test
+  backend-test:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: test
+    image: acadynex/backend-test:local
+    profiles: ["test"]
+    environment:
+      NODE_ENV: test
+      TZ: UTC
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-acadynex}
+      DB_USER: ${DB_USER:-acadynex}
+      DB_PASSWORD: ${DB_PASSWORD:-CHANGE_ME_local_postgres_password}
+      JWT_SECRET: ${JWT_SECRET:-CHANGE_ME_local_jwt_secret_min_32_chars_please}
+      JWT_EXPIRE: 7d
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:8080}
+      PLUGNMEET_API_KEY: ${PLUGNMEET_API_KEY:-ACADYNEX_PLUGNMEET_KEY}
+      PLUGNMEET_API_SECRET: ${PLUGNMEET_API_SECRET:-CHANGE_ME_acadynex_plugnmeet_secret_min_32_chars}
+      PLUGNMEET_SERVER_URL: ${PLUGNMEET_SERVER_URL:-http://plugnmeet-server:7880}
+      PLUGNMEET_CLIENT_URL: ${PLUGNMEET_CLIENT_URL:-http://localhost:8080/meet/}
+      URL_SIGNING_SECRET: ${URL_SIGNING_SECRET:-CHANGE_ME_local_url_signing_secret_min_32_chars}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - appnet
+    command: ["npm", "test"]
+
+  # ── Live end-to-end runner ─────────────────────────────────────────────────
+  # Unlike backend-test (which unit-tests pure logic against the same
+  # dependency tree), this one drives the RUNNING stack over HTTP through the
+  # nginx origin — the exact path a browser takes. It needs the app up and
+  # the demo data seeded:
+  #
+  #   docker compose --profile e2e run --rm backend-e2e
+  #
+  # The base URL is the in-network nginx, so the suite exercises the real
+  # reverse proxy rather than a direct backend call.
+  backend-e2e:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: test
+    image: acadynex/backend-test:local
+    profiles: ["e2e"]
+    environment:
+      NODE_ENV: test
+      TZ: UTC
+      E2E_BASE_URL: http://frontend
+      E2E_PASSWORD: ${E2E_PASSWORD:-Acadynex@2026!}
+    depends_on:
+      frontend:
+        condition: service_healthy
+    networks:
+      - appnet
+    command: ["node", "tests/live-e2e.test.cjs"]
+
+  # ── Classroom overrides ────────────────────────────────────────────────────
+  # The classroom services come from the included production compose file.
+  # Only the LOCAL differences are overridden here.
+
+  plugnmeet-server:
+    # No environment overrides here on purpose: the plugNmeet server reads its
+    # whole configuration from /app/config.yaml and has NO environment
+    # substitution (verified in the vendored v2.4.0 source — no os.Getenv
+    # anywhere in the config loader). The local values therefore live in
+    # config.local.yaml, which is mounted below:
+    #   client.webhook_conf.url -> http://backend:5001/api/webhooks/plugnmeet
+    # Inside the compose network the backend is simply `backend:5001` — no
+    # host.docker.internal hop, no hairpin through the Docker Desktop VM.
+    volumes:
+      # Same schema as infrastructure/plugnmeet/config.yaml, with local URLs.
+      # Same target path, so it replaces the production file in this project
+      # instead of adding a second mount.
+      - ./infrastructure/plugnmeet/config.local.yaml:/app/config.yaml:ro
+      # The vendored client, with a local serverUrl (see the file header).
+      - ./infrastructure/plugnmeet/client/local/config.js:/app/client/dist/assets/config.js:ro
+      # The recorder's output. The included compose binds the HOST folder
+      # backend/class-recordings here; in the local stack the backend reads
+      # that same folder from a named volume, so the two would not see each
+      # other's files. Mounting the SAME named volume at /recordings keeps
+      # "the recorder writes it, the backend serves it" true.
+      - class-recordings:/recordings
+      # Phase 8 #3: plugNmeet's per-session analytics export (JSON) is written
+      # to ./artifacts == /app/artifacts inside the server container. Without
+      # this the reports died with the container on every recreate.
+      - plugnmeet-artifacts:/app/artifacts
+    networks:
+      - plugnmeet-net
+      - appnet
+
+  plugnmeet-recorder:
+    # The locally built recorder. It is the published v2.3.0 image with one
+    # fix: the recorder now waits for its X server to accept connections
+    # before it launches Chrome. Upstream started both in the same instant,
+    # and on a cold container the keymap compile had not finished, so Chrome
+    # died with "Missing X server or $DISPLAY" and the recording was aborted
+    # before it began.
+    #
+    # Build it with:
+    #   docker build -f infrastructure/plugnmeet-recorder/docker-build/Dockerfile.local \
+    #     -t acadynex/plugnmeet-recorder:local infrastructure/plugnmeet-recorder
+    image: acadynex/plugnmeet-recorder:local
+    environment:
+      # Phase 8 #4 — offsite recording backup (hooks/upload-to-gcs.sh).
+      # Empty = the hook passes every recording through untouched, which is
+      # the correct default on a laptop or anywhere without a GCS bucket.
+      # Set it in .env (server-scripts/gcs-backup-setup.sh does that).
+      GCS_BACKUP_BUCKET: "${GCS_BACKUP_BUCKET:-}"
+      GCS_BACKUP_PREFIX: "${GCS_BACKUP_PREFIX:-recordings}"
+    volumes:
+      # The local recorder config. Same target path as the production file the
+      # included compose mounts, so this replaces it rather than adding a
+      # second mount. The only functional difference is plugNmeet_info.join_host
+      # — the address the recorder's headless Chrome opens, which has to be
+      # reachable from inside the container (see the file header).
+      - ./infrastructure/plugnmeet/recorder-config.local.yaml:/app/config.yaml:ro
+      - ./infrastructure/plugnmeet/probe-join.sh:/app/probe-join.sh:ro
+      # The forwarder that gives the recorder's "localhost" a meaning. See the
+      # script's header for why it lives inside the recorder container.
+      - ./infrastructure/plugnmeet/localproxy.py:/app/localproxy.py:ro
+      - class-recordings:/recordings
+    healthcheck:
+      test: ["CMD", "bash", "/app/probe-join.sh"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 90s
+    # The plugNmeet client is given two "localhost" URLs — the LiveKit
+    # signalling host (rewritten from host.docker.internal by the server) and
+    # the NATS websocket. Those are the Windows host for the user's browser,
+    # but they are the RECORDER CONTAINER's own loopback for the recorder's
+    # headless Chrome, where neither LiveKit nor nginx is listening — so the
+    # recording would never join the room.
+    #
+    # The forwarder binds those two ports inside the recorder and relays them
+    # to the compose services. The browser is unaffected: it keeps using the
+    # host's published ports.
+    #
+    # It runs as a post_start hook rather than a replacement entrypoint,
+    # because the image's entrypoint starts pulseaudio and then execs the
+    # recorder binary.
+    post_start:
+      # Backgrounded on purpose: the forwarder is a long-running daemon, but a
+      # post_start hook is waited on (Compose v5.6.1 killed the foreground one
+      # with 137 at its deadline, failing the whole `up` mid-rollout). nohup+&
+      # returns 0 immediately while the proxy keeps serving the recorder.
+      - command: "sh -c 'nohup python3 /app/localproxy.py >/var/log/localproxy.log 2>&1 &'"
+        user: root
+    networks:
+      - plugnmeet-net
+      - appnet
+
+  livekit:
+    networks:
+      - plugnmeet-net
+      - appnet
+
+  # The classroom's NATS websocket is proxied by the frontend's nginx
+  # (/ws -> nats:8222), so the frontend has to be able to RESOLVE and reach
+  # the NATS container. Docker's embedded DNS is network-scoped: a name only
+  # resolves for containers that share a network, and the included compose
+  # puts NATS on plugnmeet-net alone — so the frontend could not resolve it
+  # and every websocket upgrade came back 502 ("nats could not be resolved").
+  nats:
+    networks:
+      - plugnmeet-net
+      - appnet
+
+volumes:
+  # Pinned to `acadynex_*` names so this stack's database, uploads and
+  # recordings are isolated from any other local stack on the same Docker host.
+  pgdata:
+    name: acadynex_pgdata
+  uploads:
+    name: acadynex_uploads
+  class-recordings:
+    name: acadynex_class-recordings
+  chat-data:
+    name: acadynex_chat-data
+  plugnmeet-artifacts:
+    name: acadynex_plugnmeet-artifacts
+  h5p-data:
+    name: acadynex_h5p-data
+
+networks:
+  appnet:
+    driver: bridge

@@ -1,0 +1,211 @@
+syntax = "proto3";
+package plugnmeet;
+
+option go_package = "github.com/mynaparrot/plugnmeet-protocol/plugnmeet";
+option php_namespace = "Mynaparrot\\PlugnmeetProto";
+
+
+message NatsSubjects {
+  string system_api_worker = 1;
+  string system_js_worker = 2; // jetstream worker
+  string system_core_worker = 3; // core pub/sub worker
+  string system_public = 4;
+  string system_private = 5;
+  string chat = 6;
+  string whiteboard = 7;
+  string data_channel = 8;
+}
+
+enum NatsMsgServerToClientEvents {
+  // initial data
+  RES_INITIAL_DATA = 0;
+  RES_JOINED_USERS_LIST = 1;
+  RES_MEDIA_SERVER_DATA = 2;
+
+  ROOM_METADATA_UPDATE = 3;
+  USER_METADATA_UPDATE = 4;
+
+  USER_JOINED = 5;
+  USER_DISCONNECTED = 6;
+  USER_OFFLINE = 7;
+
+  RESP_RENEW_PNM_TOKEN = 8;
+  SYSTEM_NOTIFICATION = 9;
+
+  SESSION_ENDED = 10;
+  POLL_CLOSED = 11;
+  POLL_CREATED = 12;
+  POLL_REOPENED = 23;
+  JOIN_BREAKOUT_ROOM = 13;
+  BREAKOUT_ROOM_ENDED = 14;
+  SYSTEM_CHAT_MSG = 15; // mostly system message display in chat
+  TRANSCRIPTION_OUTPUT_TEXT = 16;
+  RESP_INSIGHTS_AI_TEXT_CHAT = 17;
+
+  RESP_ONLINE_USERS_LIST = 18;
+  DELIVERY_PRIVATE_DATA = 19;
+  PONG = 20;
+  SESSION_DATA_FETCH_RESPONSE = 21;
+  BREAKOUT_ROOM_USER_MOVED = 22;
+  SESSION_DATA_SAVE_RESPONSE = 24;
+  //next ID: 25
+}
+
+enum NatsMsgClientToServerEvents {
+  REQ_INITIAL_DATA = 0;
+  REQ_MEDIA_SERVER_DATA = 1;
+  REQ_JOINED_USERS_LIST = 2;
+  REQ_RENEW_PNM_TOKEN = 3;
+  PING = 4;
+
+  REQ_RAISE_HAND = 5;
+  REQ_LOWER_HAND = 6;
+  REQ_LOWER_OTHER_USER_HAND = 7;
+
+  PUSH_ANALYTICS_DATA = 8;
+
+  REQ_ONLINE_USERS_LIST = 9;
+  REQ_PRIVATE_DATA_DELIVERY = 10;
+  SESSION_DATA_SAVE          = 11;
+  SESSION_DATA_FETCH_REQUEST = 12;
+  //next ID: 13
+}
+
+message PrivateDataDelivery {
+  string to_user_id = 1;
+  bool echo_to_sender = 2;
+  string type = 3;
+}
+
+message NatsMsgServerToClient {
+  string id = 1;
+  NatsMsgServerToClientEvents event = 2;
+  string msg = 3;
+  bytes bin_msg = 4;
+}
+
+message NatsMsgClientToServer {
+  string id = 1;
+  NatsMsgClientToServerEvents event = 2;
+  string msg = 3;
+  bytes bin_msg = 4;
+}
+
+message NatsKvRoomInfo {
+  uint64 db_table_id = 1;
+  string room_id = 2;
+  string room_sid = 3;
+  string status = 4;
+  uint64 empty_timeout = 5;
+  uint64 max_participants = 6;
+  string metadata = 7;
+  uint64 created_at = 8;
+}
+
+enum ClientType {
+  WEB = 0; // standard plugNmeet web client (default).
+  HYBRID_WEB = 1; // web client running inside a native app's webview
+}
+
+message NatsKvUserInfo {
+  string user_id = 1;
+  string user_sid = 2;
+  string name = 3;
+  string room_id = 4;
+  bool is_admin = 5;
+  bool is_presenter = 6;
+  string metadata = 7;
+  uint64 joined_at = 8;
+  uint64 reconnected_at = 9;
+  uint64 disconnected_at = 10;
+  ClientType client_type = 11; // session client type; Default: WEB
+}
+
+message FallbackOnFlapping {
+  bool enabled = 1;
+  // max number of times connection can be poor
+  int32 max_poor_conn_count = 2;
+  // duration in seconds to check for poor connections
+  int32 check_duration_in_sec = 3;
+}
+
+message TurnCredentials {
+  string username = 1;
+  string password = 2;
+  repeated string uris = 3;
+  bool force_turn = 4;
+  bool fallback_turn = 5;
+  // The duration in milliseconds to wait with a poor connection before triggering the fallback.
+  int64 fallback_timer_duration = 6;
+  optional FallbackOnFlapping fallback_on_flapping = 7;
+}
+
+message MediaServerConnInfo {
+  string url = 1;
+  string token = 2;
+  bool enabled_e2ee = 3;
+  optional TurnCredentials turn_credentials = 4;
+  string native_token = 5; // LiveKit JWT for the [userID]-native publish-only twin; only set when the session is HYBRID_WEB
+}
+
+message NatsInitialData {
+  NatsKvRoomInfo room = 1;
+  NatsKvUserInfo local_user = 2;
+}
+
+enum NatsSystemNotificationTypes {
+  NATS_SYSTEM_NOTIFICATION_INFO = 0;
+  NATS_SYSTEM_NOTIFICATION_WARNING = 1;
+  NATS_SYSTEM_NOTIFICATION_ERROR = 2;
+}
+
+message NatsSystemNotification {
+  string id = 1;
+  NatsSystemNotificationTypes type = 2;
+  string msg = 3;
+  int64 sent_at = 4;
+  bool with_sound = 5;
+}
+
+message NatsUserMetadataUpdate {
+  string user_id = 1;
+  string metadata = 2;
+}
+
+message ChatMeta {
+  optional string reply_to_id = 1;
+  optional string reply_to_name = 2;
+  optional string reply_to_text = 3; // truncated plain-text snippet
+  optional int64 edited_at = 4;
+  bool is_deleted = 5;
+  optional string deleted_by = 6; // absent = self, set = admin userId
+}
+
+message ChatMessage {
+  string id = 1;
+  string from_name = 2;
+  string from_user_id = 3;
+  int64 sent_at = 4;
+  optional string to_user_id = 5;
+  bool is_private = 6;
+  string message = 7;
+  bool from_admin = 8;
+  optional string source_lang = 9;
+  map<string, string> translations = 10;
+  optional ChatMeta meta = 11;
+}
+
+enum SessionDataType {
+  SESSION_DATA_TYPE_UNSPECIFIED = 0;
+  SESSION_DATA_TYPE_WHITEBOARD  = 1;
+  SESSION_DATA_TYPE_NOTEPAD     = 2;
+}
+
+message SessionDataHeader {
+  SessionDataType data_type = 1;
+  optional string key       = 2;   // request: unset => all, set => one; response: always set
+  bool last                 = 3;   // response only: true on the final streamed entry
+  optional string target_room_id = 4; // save only: empty/absent => save to own room; set => seed into target breakout child room
+  optional string request_id     = 5; // save only: when set, the server acks with SESSION_DATA_SAVE_RESPONSE
+  optional bool success          = 6; // save response only: true when the data was stored
+}

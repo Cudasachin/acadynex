@@ -18,6 +18,13 @@ backend/chat_data/
 backend/class-recordings/
 *.log
 
+# Live classroom (plugNmeet) runtime data / local caches
+infrastructure/plugnmeet/log/
+infrastructure/plugnmeet/client/node_modules/
+infrastructure/plugnmeet/client/src/assets/config.js
+infrastructure/plugnmeet/*.pem
+coturn/log/
+
 # Android build output
 android_acadynex/app/build/
 android_acadynex/build/

@@ -1,0 +1,157 @@
+@theme {
+  --shadow-footer: 0 -4px 52px rgba(0, 0, 0, 0.15);
+  --shadow-header: 0 4px 52px rgba(0, 0, 0, 0.15);
+  --shadow-panel: 0 0 10px -7px rgb(0, 0, 0);
+  --shadow-box1: 0px 16px 34px 0px rgba(0, 0, 0, 0.03);
+  --shadow-box2: 0px 62px 62px 0px rgba(0, 0, 0, 0.03);
+  --shadow-box3: 0px 140px 84px 0px rgba(0, 0, 0, 0.02);
+  --shadow-box4: 0px 250px 100px 0px rgba(0, 0, 0, 0);
+  --shadow-box5: 0px 390px 109px 0px rgba(0, 0, 0, 0);
+  --shadow-Icon-box: 0px 1px 2px 0px rgba(0, 0, 0, 0.05);
+  --shadow-shadow-xS: 0px 1px 2px 0px rgba(0, 0, 0, 0.05);
+  --shadow-button-shadow: 0px 2px 2px 0px rgba(255, 255, 255, 0.3) inset;
+  --shadow-virtual-pOP: 0px 32px 64px -12px rgba(0, 0, 0, 0.14);
+  --shadow-virtual-item: 0px 24px 9px 0px rgba(0, 0, 0, 0.01);
+  --shadow-dropdown-menu: 0px 12px 16px -4px rgba(0, 0, 0, 0.08);
+  --shadow-input: 0px 1px 2px 0px rgba(0, 0, 0, 0.05);
+  --shadow-input-focus: 0px 0px 0px 3px rgba(23, 23, 25, 0.18);
+  --shadow-video-name: 0px 1px 4px 0px rgba(0, 0, 0, 0.25);
+
+  --color-primary-color: #171719; /* cobalt */
+  --color-primaryColor: #171719; /* cobalt */
+  --color-secondary-color: #5b5d63; /* cobalt light */
+  --color-secondaryColor: #5b5d63; /* cobalt light */
+  --color-brand-red: #F04438; /* semantic bad */
+  --color-dark-primary: #0B0B0C; /* canvas dark */
+  --color-dark-secondary: #131316; /* slab dark */
+  --color-dark-secondary2: #17171A; /* card dark */
+  --color-dark-secondary3: #1E1E22; /* inset dark */
+  --color-dark-text: #F5F6F7; /* ink dark */
+  --color-Blue: #171719; /* cobalt */
+  --color-Dark-blue: #343438; /* cobalt dark */
+
+  --color-Gray-25: #fafafa;
+  --color-Gray-50: #f5f5f5;
+  --color-Gray-100: #e5e5e5;
+  --color-Gray-200: #d4d4d4;
+  --color-Gray-300: #a3a3a3;
+  --color-Gray-500: #737373;
+  --color-Gray-600: #525252;
+  --color-Gray-700: #404040;
+  --color-Gray-800: #262626;
+  --color-Gray-900: #171717;
+  --color-Gray-950: #0a0a0a;
+
+  --color-Red-25: #fffafa;
+  --color-Red-50: #fcf0f0;
+  --color-Red-100: rgba(250, 225, 225, 1);
+  --color-Red-200: #f7baba;
+  --color-Red-400: #F04438;
+  --color-Red-600: #D92D20;
+  --color-Red-700: #B42318;
+
+  --color-Green-100: rgba(225, 250, 239, 1);
+  --color-Green-700: #12B76A;
+
+  --color-Blue2-50: #f1f4f8; /* cobalt-100 */
+  --color-Blue2-500: #171719; /* cobalt-500 */
+  --color-Blue2-600: #343438; /* cobalt-600 */
+  --color-Blue2-700: #171719; /* cobalt-700 */
+  --color-Blue2-800: #0b0b0c; /* cobalt-800 */
+
+  --radius-tlbl-d: 0 0 20px 20px;
+  --radius-trbr-d: 20px 20px 0 0;
+  --radius-MSG: 0 14px 14px;
+  --radius-MSGME: 14px 0 14px 14px;
+
+  --breakpoint-3xl: 110rem;
+
+  --z-index-1: 1;
+  --z-index-2: 2;
+  --z-index-10: 10;
+  --z-index-20: 20;
+  --z-index-30: 30;
+  --z-index-40: 40;
+  --z-index-50: 50;
+  --z-index-60: 60;
+  --z-index-70: 70;
+  --z-index-80: 80;
+  --z-index-90: 90;
+  --z-index-100: 100;
+  --z-index-999: 999;
+  --z-index-9999: 9999;
+  --z-index-99999: 99999;
+  --z-index-999999: 999999;
+}
+
+/* ── Meeting palette ─────────────────────────────────────────────────────────
+   Single source of truth for the classroom chrome. LIGHT is the default
+   (body without .dark); `body.dark` overrides the same custom properties.
+   Everything that paints a surface reads these, so the two themes can never
+   drift apart again — the previous setup forced a dark canvas from an
+   injected stylesheet while the app state was light, which is how half the
+   screen ended up dark and modals ended up with white text on white. */
+:root {
+  --pnm-canvas: #f3f4f6; /* main area */
+  --pnm-chrome: rgba(255, 255, 255, 0.92); /* header + footer */
+  --pnm-chrome-border: rgba(0, 0, 0, 0.07);
+  --pnm-chrome-shadow-up: 0 -1px 3px rgba(0, 0, 0, 0.05), 0 -6px 24px rgba(0, 0, 0, 0.04);
+  --pnm-chrome-shadow-down: 0 1px 3px rgba(0, 0, 0, 0.05), 0 6px 24px rgba(0, 0, 0, 0.04);
+  --pnm-panel: #fafaf9; /* side panels, modals — a breath off white so the chrome reads as one calm surface */
+  --pnm-panel-border: rgba(0, 0, 0, 0.07);
+  --pnm-ink: #171717; /* default text on panels */
+  --pnm-ink-soft: #525252;
+  /* The meeting's controls are monochrome by request: no cobalt/violet on
+     buttons. Primary actions are near-black with white content; the toggle-on
+     state is the same black rather than the old cobalt fill. Semantic reds
+     (leave, recording, errors) live in their own classes and are untouched. */
+  --pnm-primary-btn-bg: #000000;
+  --pnm-primary-btn-ink: #ffffff;
+  --pnm-primary-btn-hover: #26262b;
+  --pnm-secondary-btn-bg: #e5e5e5;
+  --pnm-secondary-btn-ink: #171717;
+  --pnm-footer-icon-bg: #ffffff;
+  --pnm-footer-icon-ink: #171717;
+  --pnm-footer-icon-hover: #f5f5f5;
+  --pnm-input-bg: #ffffff;
+  --pnm-input-ink: #171717;
+  /* Toggled-on footer control (mic/cam/screenshare active). Near-black in
+     both themes' spirit: light = black fill, dark inverts to white-on-black
+     so an active control stays obvious against the black tiles without
+     reintroducing a coloured button. */
+  --pnm-toggle-active-bg: #171717;
+  --pnm-toggle-active-ink: #ffffff;
+}
+
+body.dark {
+  --pnm-canvas: #0a0c10;
+  --pnm-chrome: rgba(15, 17, 23, 0.92);
+  --pnm-chrome-border: rgba(255, 255, 255, 0.08);
+  --pnm-chrome-shadow-up: 0 -4px 20px rgba(0, 0, 0, 0.4);
+  --pnm-chrome-shadow-down: 0 4px 20px rgba(0, 0, 0, 0.4);
+  --pnm-panel: #0d1017;
+  --pnm-panel-border: rgba(255, 255, 255, 0.08);
+  --pnm-ink: #f3f4f6;
+  --pnm-ink-soft: #a3a3a3;
+  /* Dark mode is black buttons with white content — no violet/cobalt. */
+  --pnm-primary-btn-bg: #000000;
+  --pnm-primary-btn-ink: #ffffff;
+  --pnm-primary-btn-hover: #1e1e22;
+  --pnm-secondary-btn-bg: #1e1e22;
+  --pnm-secondary-btn-ink: #f5f6f7;
+  --pnm-footer-icon-bg: #000000;
+  --pnm-footer-icon-ink: #ffffff;
+  --pnm-footer-icon-hover: #1e1e22;
+  --pnm-input-bg: #1e1e22;
+  --pnm-input-ink: #f5f6f7;
+  --pnm-toggle-active-bg: #ffffff;
+  --pnm-toggle-active-ink: #000000;
+}
+
+/* Default text colour follows the theme. The injected stylesheet used to
+   force #f3f4f6 on body for BOTH themes — every element without its own
+   text-* class (dropdown labels, popup options, icons inside light cards)
+   inherited near-white and vanished on white panels. */
+body {
+  color: var(--pnm-ink);
+}

@@ -1,0 +1,56 @@
+# syntax=docker/dockerfile:1
+#
+# Local plugNmeet recorder image.
+#
+# Same source as upstream (infrastructure/plugnmeet-recorder, v2.3.2) with THREE
+# changes to the published image:
+#
+#   1. pkg/recorder/xvfb.go now waits for the X server to accept connections
+#      before Chrome is launched. Upstream started both in the same instant,
+#      and on a cold container the keymap compile (xkbcomp) had not finished,
+#      so Chrome died with "Missing X server or $DISPLAY" and the recording was
+#      aborted before it began.
+#   2. hooks/upload-to-gcs.sh (Phase 8 #4) — copies each finished recording
+#      into a GCS bucket. Installed into the image rather than bind-mounted so
+#      the execute bit cannot be lost: git records modes from a Windows
+#      checkout, and a 644 hook is a hook that silently never runs.
+#   3. the build targets the builder's own architecture instead of the
+#      upstream `ARG TARGETARCH=amd64` default (see the RUN below).
+#
+# The published image is used as the runtime layer, so Chrome, FFmpeg,
+# pulseaudio and Xvfb are exactly the versions the production recorder uses.
+FROM golang:1.27 AS builder
+
+WORKDIR /go/src/app
+
+COPY main.go main.go
+COPY go.mod go.mod
+COPY go.sum go.sum
+RUN go mod download
+
+COPY pkg/ pkg/
+COPY version/ version/
+
+# The architecture comes from the BUILDER container, not from TARGETARCH:
+# `ARG TARGETARCH=amd64` shipped upstream and its default won on an ARM host
+# (BuildKit did not override it here), producing an x86-64 binary that dies
+# with "Exec format error" inside the arm64 runtime image. This build always
+# runs native on the deploy host, so `uname -m` is the target.
+RUN ARCH="$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')" && \
+    echo "building plugnmeet-recorder for ${ARCH}" && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=${ARCH} GO111MODULE=on \
+    go build -trimpath -ldflags '-w -s -buildid=' \
+    -o plugnmeet-recorder main.go
+
+FROM mynaparrot/plugnmeet-recorder:v2.3.2
+
+COPY --from=builder /go/src/app/plugnmeet-recorder /usr/bin/plugnmeet-recorder
+
+# Phase 8 #4 — offsite recording backup hook. The base image (ubuntu:24.04)
+# already ships curl; jq is what parses the hook's JSON payload.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends jq ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY hooks/upload-to-gcs.sh /usr/local/bin/upload-to-gcs.sh
+RUN chmod +x /usr/local/bin/upload-to-gcs.sh

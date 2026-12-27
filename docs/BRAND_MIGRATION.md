@@ -19,14 +19,15 @@ assets or names carried into it.
 | `frontend/` | React/Vite SPA: source, public assets, configs, scripts. Build output and `node_modules` are git-ignored. |
 | `backend/` | Express API: source, tests, scripts, H5P, migrations, seeds, Dockerfile, `.env.example`. `node_modules` and runtime uploads are git-ignored. |
 | `android_acadynex/` | Android app; Gradle caches and build output excluded. |
+| `docker-compose.yml`, `infrastructure/`, `coturn/` | Live classroom (plugNmeet): full local stack compose, plugNmeet/LiveKit/NATS/recorder stack + vendored web client, TURN config. `node_modules`/logs excluded. |
+| `server-scripts/` | Classroom bootstrap, secret rotation, config convergence, sync verification, image pinning and recording-backup setup scripts. |
 | `Brand_design/` | Supplied Acadynex pack extracted verbatim (PDF, Asset 2–5, `glyphs.json`, legacy build scripts) plus generated Acadynex exports and catalog. |
-| `docs/`, `scripts/` | Brand/design reference, this report, export generator, verifiers and screenshot capture suite. |
+| `docs/`, `scripts/` | Brand/design reference, this report, local-Docker runbook, export generator, verifiers and screenshot capture suite. |
 
 Excluded from version control: `node_modules/`, build caches (`frontend/dist/`,
 Android build dirs), `.env` files/secrets, uploads and runtime recording data.
-Deployment topology (orchestration, proxy and provisioning), the third-party
-classroom stack sources and the marketing/video/research libraries are not part
-of this repository.
+Production host provisioning, TLS vhosts and the marketing/video/research
+libraries are not part of this repository; the live classroom itself is.
 
 ---
 
@@ -230,9 +231,11 @@ previous brand's lockup. They now carry Acadynex brand art:
 
 The repository contains **no previous-brand name, mark, asset or parent-company
 contact**. A full-tree scan (all text file types, including the built export
-HTML; `node_modules`/`dist` excluded from git) returns zero matches for the
-previous brand name or the retired parent-company name. No file or directory
-name in the repository contains them either.
+HTML and the tracked classroom client build in
+`infrastructure/plugnmeet/client/dist`; only `node_modules` and the LMS's local
+`frontend/dist` are excluded) returns zero matches for the previous brand name
+or the retired parent-company name. No file or directory name in the
+repository contains them either.
 
 The only backward-compatible hooks are technical contracts from the EduSuite
 generation: `edusuite_*` storage keys, `edusuite-*` room/user prefixes and
@@ -249,6 +252,54 @@ defaults and deployment references use `acadynex.vita-m.com`.
 
 ---
 
+## 4a. Live classroom added (2026-12-27)
+
+The initial brand-restoration commit shipped the LMS's live-class *code* but
+not the classroom stack. The live classroom is now part of this repository so
+the Live Classes feature is complete end to end:
+
+- **Orchestration:** root `docker-compose.yml` (project `acadynex`, images
+  `acadynex/*`, isolated `acadynex_*` volumes) includes
+  `infrastructure/plugnmeet/docker-compose.yml`; the SPA proxies `/meet/`,
+  `/ws` and `/livekit/` same-origin through `frontend/nginx.conf`.
+- **Classroom stack:** `infrastructure/plugnmeet/` (compose, plugNmeet server /
+  LiveKit / NATS / recorder configs, SQL, tools, README),
+  `infrastructure/plugNmeet-recorder/` (local recorder build),
+  upstream `plugNmeet-server/`, `plugNmeet-protocol/` and `plugNmeet-install/`
+  reference sources, plus `coturn/turnserver.conf` (+ `.example`).
+- **Vendored web client:** `infrastructure/plugnmeet/client/` (source + built
+  `dist/`) — title `Acadynex Classroom`, Acadynex mark URLs
+  (`https://acadynex.vita-m.com/brand/acadynex-mark-{navy,light}.svg`),
+  `acadynex:open-poll` / `acadynex:meeting-left` lifecycle events, and
+  Acadynex-palette defaults in `config.js` (Navy `#2B4162`, dark accent
+  `#A9BFE2`). `AcadynexMeetingRoom.jsx` matches the event suffix, so classroom
+  clients deployed before the rename still work.
+- **Host/default mapping:** every classroom reference to the previous brand's
+  domains and legacy EduSuite hostnames was mapped to `acadynex.vita-m.com`;
+  previous-brand name references in configs, client, Dockerfiles, docs and
+  scripts were swept to Acadynex. Production server IPs from the source docs
+  were replaced with `YOUR_SERVER_IP` placeholders.
+- **Ops scripts:** 8 classroom scripts copied into `server-scripts/` and
+  rebranded: bootstrap configs, rotate NATS keys, rotate plugNmeet/TURN secret,
+  converge classroom creds, configure classroom, verify sync, pin image
+  digests, GCS backup setup.
+- **Runbook:** `docs/operations/local-docker-stack.md` (rebranded) covers the
+  local full-stack and LMS-only commands, seeded accounts and troubleshooting.
+- **Local defaults:** `config.yaml`, `config.local.yaml`, `livekit.yaml`,
+  `nats-server.conf` and `recorder-config*.yaml` are committed with
+  local-development-only keys/placeholders consistent with `.env.example`
+  (`ACADYNEX_PLUGNMEET_KEY`, `CHANGE_ME_acadynex_*` secrets, local NATS dev
+  keys, `plugnmeet_db_pass`, TURN `REPLACE_WITH_…` placeholder). No production
+  credential is committed; rotate all secrets before exposing a stack.
+- **Verification:** both compose files and all classroom YAML configs parse;
+  every compose-referenced host path exists (`missing refs: 0`); the recorder
+  `Dockerfile.local` is present; touched client bundles pass `node --check`;
+  `localproxy.py` compiles; and `scripts/verify-acadynex.cjs` now runs **118
+  checks** including live-classroom file, compose, client-brand and config
+  assertions.
+
+---
+
 ## 5. Verification evidence
 
 Run from the repository root unless noted.
@@ -257,7 +308,7 @@ Run from the repository root unless noted.
 |---|---|
 | **Source repository untouched** — SHA-256 baseline of 2,277 files outside this project tree (frontend/backend sources, brand design, docs/design, Android tree, nginx, scripts, server-scripts, security, coturn, load, root config) before/after | **0 changed, 0 missing** |
 | No new/modified files outside this project tree (mtime scan, excluding ignored trees) | none |
-| `node scripts\verify-acadynex.cjs` | **80 passed, 0 failed** (includes the VITA-M contact and retired-parent-brand scans below) |
+| `node scripts\verify-acadynex.cjs` | **118 passed, 0 failed** (includes the VITA-M contact, retired-parent-brand and live-classroom checks) |
 | Company/contact layer | `business@vita-m.com`, `https://vita-m.com`, display name `VITA-M` in the 10 frontend files (and the verification-time `dist` chunks); full-tree scan for the retired parent-company name: **0 files** |
 | `node Acadynex\scripts\verify_brand_exports.cjs` | **PASS — 132 checks, 0 failed** |
 | `node Acadynex\Brand_design\_verify-wordmark.cjs` | exit 0 — IoU **90.596 %** whole lockup / 94.27 % wordmark; ink boxes within 1–2 px; "matches the supplied raster" |
@@ -293,11 +344,21 @@ Run from the repository root unless noted.
 4. **Animated logo-sting HTML** files were structurally verified and their
    composition raster-checked via the sting poster, but not played in a
    browser in this sandbox. Play once at 1920×1080 before recording.
-5. **No Acadynex deployment was provisioned or touched.** Deployment topology is
-   not part of this repository; `acadynex.vita-m.com` is the default host from
-   the legacy docs. Provision a separate Acadynex stack (own DB/bucket/secrets/
-   plugNmeet/TLS) before going live.
+5. **No Acadynex deployment was provisioned or touched.** Production host
+   provisioning and TLS vhosts are not part of this repository;
+   `acadynex.vita-m.com` is the default host from the legacy docs. Provision a
+   separate Acadynex stack (own DB/bucket/secrets/plugNmeet/TLS) before going
+   live. The local full-stack compose (LMS + classroom) is included.
 6. `frontend/node_modules`, `backend/node_modules` and `scripts/node_modules`
    exist locally (git-ignored) so the project can run/verify immediately;
    `npm ci` (or `npm install --prefix scripts`)
    reproduces them.
+7. **Live classroom not booted in this environment.** Docker CLI/daemon and a
+   POSIX shell are not available in the DSH Windows sandbox, so the classroom
+   stack was validated statically — compose/YAML parse, every referenced host
+   path exists, client bundle syntax, config/secret consistency, and the
+   extended `verify-acadynex.cjs` checks. Run
+   `docker compose up -d --build` on a Docker host (then
+   `bash server-scripts/verify-classroom-sync.sh`) to exercise it end to end;
+   follow `infrastructure/plugnmeet/README.md` and
+   `docs/operations/local-docker-stack.md`.

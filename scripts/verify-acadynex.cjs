@@ -184,14 +184,17 @@ ok('android: launcher foreground is supplied mark + light fill', (() => {
 ok('android: launcher background navy', /#2B4162/i.test(read('android_acadynex/app/src/main/res/drawable/ic_launcher_background.xml')));
 
 // ── 5. previous-brand residue scan ──────────────────────────────────────────
-const SKIP_DIRS = new Set(['node_modules', 'dist', '.git', 'build', '.gradle', '.kotlin', '.idea']);
+// `infrastructure/plugnmeet/client/dist` is the TRACKED classroom client build
+// and must be scanned; only the LMS's local `frontend/dist` output is skipped.
+const SKIP_DIRS = new Set(['node_modules', '.git', 'build', '.gradle', '.kotlin', '.idea']);
 let hits = 0;
 const offenders = [];
 const hyperOffenders = [];
 (function walk(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.isDirectory()) {
-      if (SKIP_DIRS.has(e.name)) continue;
+      const drel = path.relative(ROOT, path.join(dir, e.name)).split(path.sep).join('/');
+      if (SKIP_DIRS.has(e.name) || (e.name === 'dist' && drel === 'frontend/dist')) continue;
       if (RETIRED_RE.test(e.name)) offenders.push(`path: ${path.relative(ROOT, path.join(dir, e.name))}`);
       walk(path.join(dir, e.name));
     } else {
@@ -238,6 +241,60 @@ ok('dist: VITA-M contact shipped', (() => {
   const chunks = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
   return chunks.includes('business@vita-m.com') && chunks.includes('https://vita-m.com') && !OLD_PARENT_RE.test(chunks);
 })());
+
+// ── 6. live classroom (plugNmeet stack) ─────────────────────────────────────
+for (const f of [
+  'docker-compose.yml',
+  'infrastructure/plugnmeet/docker-compose.yml',
+  'infrastructure/plugnmeet/config.yaml',
+  'infrastructure/plugnmeet/config.local.yaml',
+  'infrastructure/plugnmeet/livekit.yaml',
+  'infrastructure/plugnmeet/nats-server.conf',
+  'infrastructure/plugnmeet/recorder-config.yaml',
+  'infrastructure/plugnmeet/recorder-config.local.yaml',
+  'infrastructure/plugnmeet/sql/install.sql',
+  'infrastructure/plugnmeet/client/dist/index.html',
+  'infrastructure/plugnmeet/client/src/index.html',
+  'infrastructure/plugnmeet/client/local/config.js',
+  'infrastructure/plugnmeet/probe-join.sh',
+  'infrastructure/plugnmeet/localproxy.py',
+  'infrastructure/plugNmeet-recorder/docker-build/Dockerfile.local',
+  'coturn/turnserver.conf',
+  'coturn/turnserver.conf.example',
+  'docs/operations/local-docker-stack.md',
+  'server-scripts/bootstrap-classroom-configs.sh',
+  'server-scripts/rotate-plugnmeet-secret.sh',
+  'server-scripts/rotate-nats-keys.sh',
+  'server-scripts/verify-classroom-sync.sh',
+]) {
+  ok(`live class: ${f}`, exists(f));
+}
+
+const rootCompose = read('docker-compose.yml');
+ok('compose: project name acadynex', /^name:\s*acadynex\s*$/m.test(rootCompose));
+ok('compose: includes the classroom stack', rootCompose.includes('infrastructure/plugnmeet/docker-compose.yml'));
+ok('compose: Acadynex LMS image/container names', rootCompose.includes('image: acadynex/backend:local') && rootCompose.includes('container_name: acadynex-backend'));
+ok('compose: isolated acadynex_* volumes', rootCompose.includes('name: acadynex_pgdata') && !rootCompose.includes('edusuite_'));
+const roomCompose = read('infrastructure/plugnmeet/docker-compose.yml');
+ok('compose: classroom volumes + coturn', roomCompose.includes('name: acadynex_nats-data') && roomCompose.includes('container_name: acadynex-coturn'));
+
+const clientSrcHtml = read('infrastructure/plugnmeet/client/src/index.html');
+const clientDistHtml = read('infrastructure/plugnmeet/client/dist/index.html');
+ok('live client: Acadynex title (src + dist)', clientSrcHtml.includes('Acadynex Classroom') && clientDistHtml.includes('Acadynex Classroom'));
+const clientCfg = read('infrastructure/plugnmeet/client/dist/assets/config.js');
+ok('live client: Acadynex logo URLs', clientCfg.includes('acadynex.vita-m.com/brand/acadynex-mark-navy.svg') && clientCfg.includes('acadynex.vita-m.com/brand/acadynex-mark-light.svg'));
+ok('live client: Navy default palette', clientCfg.includes('#2B4162') && clientCfg.includes('#A9BFE2'));
+ok('live client: emits Acadynex events', read('infrastructure/plugnmeet/client/src/components/header/index.tsx').includes("'acadynex:open-poll'") && read('infrastructure/plugnmeet/client/src/helpers/nats/ConnectNats.ts').includes("'acadynex:meeting-left'"));
+const meetingJsx = read('frontend/src/features/meeting/AcadynexMeetingRoom.jsx');
+ok('LMS: meeting room suffixed legacy event matching', meetingJsx.includes("eventName === 'meeting-left'") && meetingJsx.includes("eventName === 'open-poll'"));
+
+const roomCfg = read('infrastructure/plugnmeet/config.local.yaml');
+ok('live config: Acadynex API key', roomCfg.includes('ACADYNEX_PLUGNMEET_KEY'));
+ok('live config: production host', read('infrastructure/plugnmeet/config.yaml').includes('acadynex.vita-m.com'));
+ok('live config: Acadynex LiveKit key', read('infrastructure/plugnmeet/livekit.yaml').includes('ACADYNEX_LIVEKIT_KEY'));
+ok('live config: recorder id + host', read('infrastructure/plugnmeet/recorder-config.yaml').includes('acadynex_recorder_01') && read('infrastructure/plugnmeet/recorder-config.yaml').includes('acadynex.vita-m.com'));
+ok('coturn: Acadynex realm', /^realm=acadynex\.vita-m\.com$/m.test(read('coturn/turnserver.conf')));
+ok('env template: classroom defaults', read('.env.example').includes('ACADYNEX_PLUGNMEET_KEY') && read('.env.example').includes('PLUGNMEET_CLIENT_URL'));
 
 // ── report ──────────────────────────────────────────────────────────────────
 console.log(`\nAcadynex brand verification — ${passes.length} passed, ${failures.length} failed`);

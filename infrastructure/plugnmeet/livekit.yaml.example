@@ -1,0 +1,88 @@
+# ============================================================================
+# LiveKit Server Configuration for Acadynex/plugNmeet
+# ============================================================================
+# Based on the official plugNmeet install-files/livekit.yaml (v2.4).
+# LiveKit is the WebRTC SFU that plugNmeet uses for media routing.
+#
+# Tuned for an 8 GB / 2-core KVM: conservative codecs + bandwidth defaults.
+# ============================================================================
+
+port: 7880
+
+rtc:
+  # WebRTC UDP media range (must be open in the firewall AND fully published in
+  # docker-compose.yml — a range that is declared here but not mapped in the
+  # compose ports list silently forces every client onto the TCP fallback).
+  # 41000-41999 = 1000 ports: ~3 per participant x the 150 room cap (config.yaml),
+  # plus the recorder and margin. coturn's relay range lives at 51000-51999 so the
+  # two never collide on this host.
+  port_range_start: 41000
+  port_range_end: 41999
+  # TCP fallback for restricted networks
+  tcp_port: 7881
+  # Use the node's public/external IP for ICE candidates
+  use_external_ip: true
+  allow_tcp_fallback: true
+
+redis:
+  address: "redis:6379"
+  username: ""
+  password: CHANGE_ME
+  db: 1
+
+room:
+  auto_create: true
+  enabled_codecs:
+    - mime: audio/opus
+    - mime: audio/red
+    - mime: video/h264
+    - mime: video/vp8
+    - mime: video/vp9
+    - mime: video/av1
+
+logging:
+  level: info
+  sample: true
+
+keys:
+  # MUST match plugNmeet config.yaml -> livekit_info
+  ACADYNEX_LIVEKIT_KEY: CHANGE_ME
+
+# LiveKit -> plugNmeet webhook (used to drive room/participant events)
+webhook:
+  api_key: CHANGE_ME
+  urls:
+    - "http://plugnmeet-server:7880/webhook"
+
+# ── TURN: deliberately NOT configured here, and this is not an oversight ──────
+# The `turn:` block below starts LIVEKIT'S OWN embedded TURN server (it binds the
+# ports on this process and advertises LiveKit-minted credentials). It is not a
+# client for coturn, so filling it in would NOT have wired the coturn we already
+# have — it would have advertised a second, different TURN server and grabbed
+# ports on the LiveKit container.
+#
+# Our coturn is wired on the plugNmeet side instead, which is the side that mints
+# Time-Based Restricted Keys for it:
+#   infrastructure/plugnmeet/config.yaml -> turn_server.providers.coturn
+#   coturn/turnserver.conf              -> use-auth-secret + static-auth-secret
+# (verified in the vendored v2.4.0 source: pkg/turn/coturn/coturn.go:27-56 hands
+# username "expiry:roomId:userId" + HMAC-SHA1 credential to the joining client at
+# pkg/models/nats_user_event.go:156-163.)
+#
+# Current state: TURN is OFF, because turn_server.enabled is false until a real
+# shared secret is installed on both sides. What that costs, concretely: clients
+# whose network blocks or shapes outbound UDP cannot relay. That is Jio/Airtel
+# 4G/5G (CGNAT — no inbound mapping, UDP sessions frequently torn down) and
+# proxy-only campus/hostel networks; they fall back to LiveKit's TCP:7881, which
+# works but is retransmit-heavy and expensive on a 2-core box. Enabling TURN is a
+# reliability fix for those users, not a theoretical one.
+#
+# Reference for the block that would enable LiveKit's embedded TURN (leave it
+# commented unless you deliberately drop coturn — upstream plugNmeet uses this on
+# a dedicated media node where nothing else owns 443/5349):
+# turn:
+#   enabled: true
+#   udp_port: 3478
+#   tls_port: 5349
+#   external_tls: true
+#   domain: "turn.example.com"
